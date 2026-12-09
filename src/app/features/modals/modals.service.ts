@@ -1,5 +1,6 @@
 import { Injectable, inject } from '@angular/core';
 import { MatDialog } from '@angular/material/dialog';
+import { MatSnackBar } from '@angular/material/snack-bar';
 import { Router } from '@angular/router';
 import { ClientsStore } from '../clients/clients.store';
 import { Motorcycle } from '../../data/models/motorcycle.model';
@@ -18,6 +19,7 @@ import { TelegramFormsDialogComponent } from './telegram-forms-dialog/telegram-f
 })
 export class ModalsService {
   readonly #dialog = inject(MatDialog);
+  readonly #snackBar = inject(MatSnackBar);
   readonly #router = inject(Router);
   readonly #clientsStore = inject(ClientsStore);
 
@@ -25,7 +27,7 @@ export class ModalsService {
    * Opens the upcoming dates dialog
    */
   openUpcomingDates(): void {
-    this.#dialog.open(UpcomingDatesDialogComponent, {
+    this.#safeOpen(UpcomingDatesDialogComponent, {
       width: '560px',
       maxWidth: '95vw',
       autoFocus: false,
@@ -143,26 +145,46 @@ export class ModalsService {
   }
 
   /**
-   * Opens the Telegram QR code dialog
+   * Opens the Telegram QR code dialog with error handling
    */
   openTelegramQr(): void {
-    this.#dialog.open(TelegramQrDialogComponent, {
-      width: '520px',
+    this.#safeOpen(TelegramQrDialogComponent, {
+      width: '275px',
       maxWidth: '95vw',
       autoFocus: false,
       disableClose: false,
-    });
+    }, 'Не вдалося відкрити QR код. Спробуйте пізніше');
   }
 
   /**
-   * Opens the dialog listing forms submitted via the Telegram bot.
+   * Opens the dialog listing forms submitted via the Telegram bot with error handling.
    */
   openTelegramForms(): void {
-    this.#dialog.open(TelegramFormsDialogComponent, {
+    this.#safeOpen(TelegramFormsDialogComponent, {
       width: '540px',
       maxWidth: '95vw',
       autoFocus: false,
       disableClose: false,
-    });
+    }, 'Не вдалося відкрити форми. Спробуйте пізніше');
+  }
+
+  /**
+   * Safely opens a dialog with error handling.
+   * If opening fails, shows a snackbar message to the user.
+   *
+   * @param component The component to open in the dialog
+   * @param config Dialog configuration
+   * @param errorMessage Custom error message to show if dialog fails to open
+   */
+  #safeOpen(component: any, config: any, errorMessage: string = 'Помилка при відкритті діалогу. Спробуйте пізніше'): void {
+    try {
+      this.#dialog.open(component, config);
+    } catch (error) {
+      console.error('Dialog open error:', error);
+      this.#snackBar.open(errorMessage, 'Закрити', {
+        duration: 4000,
+        panelClass: 'error',
+      });
+    }
   }
 }

@@ -186,25 +186,221 @@ export class OrderEdit implements OnInit {
   ngOnInit(): void {
     this.clientsStore.loadAll();
 
+    const orderId = this.#route.snapshot.paramMap.get('id');
     const q = this.#route.snapshot.queryParams;
+    
     this.form = this.formService.buildWorkOrderForm();
 
     // Подписываемся на valueChanges главной формы и пишем в signal.
-    // takeUntilDestroyed с DestroyRef работает вне constructor тоже.
     this.form.valueChanges
       .pipe(takeUntilDestroyed(this.#destroyRef))
       .subscribe(v => this.#mainFormValues.set(v as Record<string, unknown>));
 
+    // ─── Load existing order for editing (if orderId provided) ─────────────
+    if (orderId) {
+      const order = this.store.orders().find(o => o.id === orderId);
+      if (order) {
+        // Заполняем основную форму (только те поля, что есть в WorkOrderForm)
+        this.form.patchValue({
+          clientId: order.clientId,
+          motorcycleId: order.motorcycleId,
+          status: order.status,
+          title: order.title,
+          description: order.description,
+          partsUsed: order.partsUsed,
+          laborItems: order.laborItems,
+          taxRate: order.taxRate,
+          scheduledDate: order.scheduledDate instanceof Date ? order.scheduledDate.toISOString().split('T')[0] : order.scheduledDate || null,
+          estimatedCompletionDate: order.estimatedCompletionDate instanceof Date ? order.estimatedCompletionDate.toISOString().split('T')[0] : order.estimatedCompletionDate || null,
+        });
+
+        // Определяем режимы
+        if (order.clientId) {
+          this.clientMode.set('select');
+          this.selectedClientId.set(order.clientId);
+          // Заповняємо дані клієнта з бази в manualClientForm для відображення
+          const client = this.clientsStore.clients().find(c => c.id === order.clientId);
+          if (client) {
+            this.manualClientForm.patchValue({
+              firstName: client.firstName,
+              lastName: client.lastName,
+              phone: client.phone,
+              email: client.email || '',
+            }, { emitEvent: false });
+          }
+        } else if (order.manualClientLabel) {
+          this.clientMode.set('manual');
+          const parts = order.manualClientLabel.split(' ');
+          this.manualClientForm.patchValue({
+            firstName: parts[0] || '',
+            lastName: parts.slice(1).join(' ') || '',
+          });
+        }
+
+        if (order.motorcycleId) {
+          this.motoMode.set('select');
+        } else if (order.manualMotoLabel) {
+          this.motoMode.set('manual');
+          const { make, model, year } = this.parseMotoLabel(order.manualMotoLabel);
+          this.manualMotoForm.patchValue({
+            make,
+            model,
+            year: year || new Date().getFullYear(),
+          });
+        }
+
+        // Инициализируем начальное значение сигнала формы
+        this.#mainFormValues.set(this.form.getRawValue() as Record<string, unknown>);
+        return;
+      }
+    }
+
+    // ─── Create new order (default flow) ───────────────────────────────────
     // Инициализируем начальное значение
     this.#mainFormValues.set(this.form.getRawValue() as Record<string, unknown>);
 
+    // ─── Handle client mode ──────────────────────────────────────────────
+    if (q['clientMode']) {
+      const mode = q['clientMode'] as 'select' | 'manual';
+      this.clientMode.set(mode);
+    }
+
+    // ─── Handle client data ──────────────────────────────────────────────
     if (q['clientId']) {
       this.form.get('clientId')?.setValue(q['clientId']);
       this.selectedClientId.set(q['clientId']);
     }
+
+    // ─── Handle moto mode ───────────────────────────────────────────────
+    if (q['motoMode']) {
+      const mode = q['motoMode'] as 'select' | 'manual';
+      this.motoMode.set(mode);
+    }
+
+    // ─── Handle motorcycle data ──────────────────────────────────────────
     if (q['motorcycleId']) {
       this.form.get('motorcycleId')?.setValue(q['motorcycleId']);
     }
+
+    // ─── Handle Telegram form data (pre-fill manual forms) ──────────────
+    if (q['bikeBrand']) {
+      // Try to extract make and model from bikeBrand string
+      const { make, model } = this.parseBikeBrand(q['bikeBrand']);
+      this.manualMotoForm.get('make')?.setValue(make);
+      if (model) {
+        this.manualMotoForm.get('model')?.setValue(model);
+      }
+    }
+
+    if (q['title']) {
+      this.form.get('title')?.setValue(q['title']);
+    }
+
+    if (q['description']) {
+      this.form.get('description')?.setValue(q['description']);
+    }
+  }
+
+  /**
+   * Парсить строку марки мотоцикла і виділяє марку та модель.
+   * Приклади:
+   * - "Honda CB650R" → { make: "Honda", model: "CB650R" }
+   * - "Harley-Davidson" → { make: "Harley-Davidson", model: "" }
+   * - "Honda" → { make: "Honda", model: "" }
+   */
+  private parseBikeBrand(bikeBrand: string): { make: string; model: string } {
+    const parts = bikeBrand.trim().split(/\s+/);
+    if (parts.length === 0) return { make: '', model: '' };
+
+    // Спеціальний випадок для Harley-Davidson
+    if (bikeBrand.toLowerCase().includes('harley')) {
+      const restIndex = bikeBrand.toLowerCase().indexOf('harley');
+      const rest = bikeBrand.substring(restIndex);
+      const tokens = rest.split(/\s+/);
+      
+      // Перші 1-2 слова — це марка (Harley-Davidson або просто Harley)
+      let make = tokens[0];
+      if (tokens[1] && (tokens[1].toLowerCase() === 'davidson' || tokens[1].toLowerCase() === '-davidson')) {
+        make = tokens.slice(0, 2).join(' ').replace(' -', '-');
+        tokens.splice(0, 2);
+      } else {
+        tokens.splice(0, 1);
+      }
+
+      const model = tokens.join(' ').trim();
+      return { make, model };
+    }
+
+    // Загальний випадок: перше слово — марка, решта — модель
+    const make = parts[0];
+    const model = parts.slice(1).join(' ').trim();
+
+    return { make, model };
+  }
+
+  /**
+   * Парсить текстову метку мотоцикла у формі "Honda CB650R 2021 · АА1234ВВ"
+   * Виділяє марку, модель та рік.
+   * 
+   * Приклади:
+   * - "Honda CB650R 2021 · АА1234ВВ" → { make: "Honda", model: "CB650R", year: 2021 }
+   * - "Honda CB650R 2021" → { make: "Honda", model: "CB650R", year: 2021 }
+   * - "Honda CB650R" → { make: "Honda", model: "CB650R", year: undefined }
+   */
+  private parseMotoLabel(label: string): { make: string; model: string; year?: number } {
+    // Видаляємо усе після · (госномер)
+    const withoutPlate = label.split('·')[0].trim();
+    
+    const parts = withoutPlate.split(/\s+/);
+    if (parts.length === 0) return { make: '', model: '' };
+
+    let make = '';
+    let model = '';
+    let year: number | undefined;
+
+    // Спеціальний випадок для Harley-Davidson
+    if (withoutPlate.toLowerCase().includes('harley')) {
+      const restIndex = withoutPlate.toLowerCase().indexOf('harley');
+      const rest = withoutPlate.substring(restIndex);
+      const tokens = rest.split(/\s+/);
+      
+      make = tokens[0];
+      if (tokens[1] && (tokens[1].toLowerCase() === 'davidson' || tokens[1].toLowerCase() === '-davidson')) {
+        make = tokens.slice(0, 2).join(' ').replace(' -', '-');
+        tokens.splice(0, 2);
+      } else {
+        tokens.splice(0, 1);
+      }
+
+      // Збираємо решту слів
+      const remaining = tokens.join(' ').trim();
+      const remainingParts = remaining.split(/\s+/);
+      
+      // Останнє слово може бути роком
+      const lastPart = remainingParts[remainingParts.length - 1];
+      const parsedYear = parseInt(lastPart, 10);
+      if (!isNaN(parsedYear) && parsedYear > 1900 && parsedYear < 2100) {
+        year = parsedYear;
+        remainingParts.pop();
+      }
+      
+      model = remainingParts.join(' ').trim();
+    } else {
+      // Загальний випадок
+      make = parts[0];
+      
+      // Останнє слово може бути роком
+      const lastPart = parts[parts.length - 1];
+      const parsedYear = parseInt(lastPart, 10);
+      if (!isNaN(parsedYear) && parsedYear > 1900 && parsedYear < 2100) {
+        year = parsedYear;
+        model = parts.slice(1, -1).join(' ').trim();
+      } else {
+        model = parts.slice(1).join(' ').trim();
+      }
+    }
+
+    return { make, model, year };
   }
 
   // ─── Client mode ──────────────────────────────────────────────────────────
@@ -224,6 +420,17 @@ export class OrderEdit implements OnInit {
   onClientSelect(clientId: string): void {
     this.selectedClientId.set(clientId);
     this.form.get('motorcycleId')?.setValue('');
+
+    // Заповняємо дані клієнта з бази в manualClientForm для відображення
+    const client = this.clientsStore.clients().find(c => c.id === clientId);
+    if (client) {
+      this.manualClientForm.patchValue({
+        firstName: client.firstName,
+        lastName: client.lastName,
+        phone: client.phone,
+        email: client.email || '',
+      }, { emitEvent: false });
+    }
 
     const hasBikes = this.clientsStore.motorcycles().some(
       m => m.clientId === clientId && !m.isArchived
@@ -362,6 +569,8 @@ export class OrderEdit implements OnInit {
   async onSave(): Promise<void> {
     if (!this.canSave()) return;
     try {
+      const orderId = this.#route.snapshot.paramMap.get('id');
+      
       // scheduledDate = now при створенні (якщо не вказано вручну)
       if (!this.form.get('scheduledDate')?.value) {
         const today = new Date().toISOString().split('T')[0];
@@ -383,8 +592,16 @@ export class OrderEdit implements OnInit {
         payload.motorcycleId    = '';
         payload.manualMotoLabel = `${m.make} ${m.model} ${m.year}${m.licensePlate ? ' · ' + m.licensePlate : ''}`;
       }
-      await this.store.create(payload);
-      this.#router.navigate(['/orders']);
+
+      // Якщо редагуємо існуючий заказ — оновлюємо
+      if (orderId) {
+        await this.store.update(orderId, payload);
+        this.#router.navigate(['/orders', orderId]);
+      } else {
+        // Створюємо новий заказ
+        await this.store.create(payload);
+        this.#router.navigate(['/orders']);
+      }
     } catch (err) {
       console.error('Error saving work order', err);
     }

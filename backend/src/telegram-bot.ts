@@ -13,6 +13,7 @@ import TelegramBot from 'node-telegram-bot-api';
 import * as fs from 'fs';
 import * as path from 'path';
 import { fileURLToPath } from 'url';
+import * as db from './db-service.js';
 
 // ─── Types ────────────────────────────────────────────────────────────────
 
@@ -94,8 +95,8 @@ const SERVICE_CATEGORIES: ServiceCategory[] = [
 
 let bot: TelegramBot | null = null;
 let botInitializing = false;
-const userSessions = new Map<number, UserSession>();
-const submittedForms: UserSession[] = [];
+// Keep in-memory session cache for fast access during active conversations
+const userSessionsCache = new Map<number, { state: string; selectedService: string | null; serviceDetails: string | null; bikeBrand: string | null; phone: string | null; }>();
 
 // ─── Logging ──────────────────────────────────────────────────────────────
 
@@ -121,29 +122,45 @@ function logMessage(message: string): void {
 
 // ─── Session Management ───────────────────────────────────────────────────
 
-function createOrGetSession(userId: number, chatId: number, userName: string): UserSession {
-  if (userSessions.has(userId)) {
-    return userSessions.get(userId)!;
+async function createOrGetSession(userId: number, chatId: number, userName: string) {
+  // Check cache first
+  if (userSessionsCache.has(userId)) {
+    return userSessionsCache.get(userId)!;
   }
 
-  const session: UserSession = {
-    userId,
-    chatId,
-    userName,
-    state: 'main_menu',
-    selectedService: null,
-    serviceDetails: null,
-    bikeBrand: null,
-    phone: null,
-    createdAt: new Date(),
-  };
+  // Load from database
+  await db.createOrGetTelegramUser(userId, chatId, userName);
+  let session = await db.getTelegramSession(userId);
 
-  userSessions.set(userId, session);
-  return session;
+  if (!session) {
+    session = await db.createTelegramSession(userId, 'main_menu');
+  }
+
+  // Cache in memory
+  const cachedSession = {
+    state: session.state,
+    selectedService: session.selectedService,
+    serviceDetails: session.serviceDetails,
+    bikeBrand: session.bikeBrand,
+    phone: session.phone,
+  };
+  userSessionsCache.set(userId, cachedSession);
+
+  return cachedSession;
 }
 
-function clearSession(userId: number): void {
-  userSessions.delete(userId);
+async function updateCachedSession(userId: number, data: any) {
+  const cached = userSessionsCache.get(userId);
+  if (cached) {
+    Object.assign(cached, data);
+  }
+  // Persist to database
+  await db.updateTelegramSession(userId, data);
+}
+
+async function clearTelegramSession(userId: number): Promise<void> {
+  userSessionsCache.delete(userId);
+  await db.clearTelegramSession(userId);
 }
 
 // ─── Menu Building ────────────────────────────────────────────────────────
@@ -172,11 +189,11 @@ function buildNavigationKeyboard(): TelegramBot.SendMessageOptions {
 
 // ─── Message Handlers ─────────────────────────────────────────────────────
 
-async function handleMainMenu(chatId: number, session: UserSession): Promise<void> {
+async function handleMainMenu(chatId: number, session: any): Promise<void> {
   if (!bot) return;
 
   const message = `
-👋 Привет, ${session.userName}!
+👋 Привет!
 
 Выберите вид услуги:
 `.trim();
@@ -185,13 +202,14 @@ async function handleMainMenu(chatId: number, session: UserSession): Promise<voi
     await bot.sendMessage(chatId, message, buildMainMenuKeyboard());
     session.state = 'main_menu';
   } catch (err) {
-    logMessage(`✗ Error sending main menu to user ${session.userId}: ${err}`);
+    logMessage(`✗ Error sending main menu: ${err}`);
   }
 }
 
 async function handleServiceSelected(
   chatId: number,
-  session: UserSession,
+  userId: number,
+  session: any,
   selectedText: string
 ): Promise<void> {
   if (!bot) return;
@@ -204,9 +222,12 @@ async function handleServiceSelected(
 
   session.selectedService = service.name;
   session.state = 'service_selected';
+  await updateCachedSession(userId, { selectedService: service.name, state: 'service_selected' });
 
   if (service.requiresDetails) {
     session.state = 'asking_service_details';
+    await updateCachedSession(userId, { state: 'asking_service_details' });
+    
     const message = `
 Вы выбрали: ${service.name}
 
@@ -221,6 +242,8 @@ async function handleServiceSelected(
   } else {
     // Skip details, go directly to bike brand
     session.state = 'asking_bike_brand';
+    await updateCachedSession(userId, { state: 'asking_bike_brand' });
+    
     const message = `
 Вы выбрали: ${service.name}
 
@@ -237,13 +260,15 @@ async function handleServiceSelected(
 
 async function handleServiceDetails(
   chatId: number,
-  session: UserSession,
+  userId: number,
+  session: any,
   details: string
 ): Promise<void> {
   if (!bot) return;
 
   session.serviceDetails = details;
   session.state = 'asking_bike_brand';
+  await updateCachedSession(userId, { serviceDetails: details, state: 'asking_bike_brand' });
 
   const message = `
 ✓ Спасибо!
@@ -260,13 +285,15 @@ async function handleServiceDetails(
 
 async function handleBikeBrand(
   chatId: number,
-  session: UserSession,
+  userId: number,
+  session: any,
   brand: string
 ): Promise<void> {
   if (!bot) return;
 
   session.bikeBrand = brand;
   session.state = 'asking_phone';
+  await updateCachedSession(userId, { bikeBrand: brand, state: 'asking_phone' });
 
   const message = `
 ✓ Спасибо!
@@ -283,7 +310,8 @@ async function handleBikeBrand(
 
 async function handlePhoneSubmitted(
   chatId: number,
-  session: UserSession,
+  userId: number,
+  session: any,
   phone: string
 ): Promise<void> {
   if (!bot) return;
@@ -291,8 +319,24 @@ async function handlePhoneSubmitted(
   session.phone = phone;
   session.state = 'form_complete';
 
-  // Save the submitted form
-  submittedForms.push({ ...session });
+  // Save form to database
+  try {
+    await db.submitTelegramForm(userId, {
+      service: session.selectedService || '',
+      serviceDetails: session.serviceDetails,
+      bikeBrand: session.bikeBrand,
+      phone: phone,
+    });
+
+    logMessage(`✓ Form submitted by user ${userId}: ${JSON.stringify({
+      service: session.selectedService,
+      details: session.serviceDetails,
+      bike: session.bikeBrand,
+      phone: phone,
+    })}`);
+  } catch (err) {
+    logMessage(`✗ Error saving form to database: ${err}`);
+  }
 
   const message = `
 ✓ Спасибо за обращение!
@@ -304,17 +348,11 @@ async function handlePhoneSubmitted(
 • Услуга: ${session.selectedService}
 ${session.serviceDetails ? `• Детали: ${session.serviceDetails}` : ''}
 • Мотоцикл: ${session.bikeBrand}
-• Телефон: ${session.phone}
+• Телефон: ${phone}
   `.trim();
 
   try {
     await bot.sendMessage(chatId, message, buildMainMenuKeyboard());
-    logMessage(`✓ Form submitted by user ${session.userId} (${session.userName}): ${JSON.stringify({
-      service: session.selectedService,
-      details: session.serviceDetails,
-      bike: session.bikeBrand,
-      phone: session.phone,
-    })}`);
 
     // Reset session state
     session.state = 'main_menu';
@@ -322,18 +360,20 @@ ${session.serviceDetails ? `• Детали: ${session.serviceDetails}` : ''}
     session.serviceDetails = null;
     session.bikeBrand = null;
     session.phone = null;
+    await updateCachedSession(userId, session);
   } catch (err) {
     logMessage(`✗ Error sending form completion message: ${err}`);
   }
 }
 
-async function handleBackToMenu(chatId: number, session: UserSession): Promise<void> {
+async function handleBackToMenu(chatId: number, userId: number, session: any): Promise<void> {
   // Reset session state
   session.state = 'main_menu';
   session.selectedService = null;
   session.serviceDetails = null;
   session.bikeBrand = null;
   session.phone = null;
+  await updateCachedSession(userId, session);
 
   await handleMainMenu(chatId, session);
 }
@@ -376,13 +416,13 @@ export async function initTelegramBot(token: string): Promise<TelegramBot | null
     bot.onText(/\/start/, async (msg: TelegramBot.Message) => {
       const chatId = msg.chat.id;
       const userId = msg.from?.id;
-      const userName = msg.from?.first_name || 'Unknown';
+      const userName = msg.from?.first_name || 'User';
 
       if (!userId) return;
 
       logMessage(`/start command received from user ${userId} (${userName})`);
 
-      const session = createOrGetSession(userId, chatId, userName);
+      const session = await createOrGetSession(userId, chatId, userName);
       await handleMainMenu(chatId, session);
     });
 
@@ -398,11 +438,11 @@ export async function initTelegramBot(token: string): Promise<TelegramBot | null
 
       logMessage(`📨 Message from user ${userId}: "${text}"`);
 
-      const session = createOrGetSession(userId, chatId, msg.from?.first_name || 'Unknown');
+      const session = await createOrGetSession(userId, chatId, msg.from?.first_name || 'User');
 
       // Handle "Главное меню" (Back to Main Menu)
       if (text === '📋 Главное меню') {
-        await handleBackToMenu(chatId, session);
+        await handleBackToMenu(chatId, userId, session);
         return;
       }
 
@@ -411,22 +451,22 @@ export async function initTelegramBot(token: string): Promise<TelegramBot | null
         case 'main_menu':
           const service = SERVICE_CATEGORIES.find(s => s.name === text);
           if (service) {
-            await handleServiceSelected(chatId, session, text);
+            await handleServiceSelected(chatId, userId, session, text);
           } else {
             logMessage(`⚠ Unknown service selection: ${text}`);
           }
           break;
 
         case 'asking_service_details':
-          await handleServiceDetails(chatId, session, text);
+          await handleServiceDetails(chatId, userId, session, text);
           break;
 
         case 'asking_bike_brand':
-          await handleBikeBrand(chatId, session, text);
+          await handleBikeBrand(chatId, userId, session, text);
           break;
 
         case 'asking_phone':
-          await handlePhoneSubmitted(chatId, session, text);
+          await handlePhoneSubmitted(chatId, userId, session, text);
           break;
 
         default:
@@ -443,6 +483,12 @@ export async function initTelegramBot(token: string): Promise<TelegramBot | null
         logMessage('→ Status endpoint: GET /api/telegram/status');
         logMessage('→ Check bot status via frontend before restarting.');
         logMessage('→ If problem persists, restart the server with: npm run dev');
+        // Stop polling to prevent further 409 errors
+        if (bot) {
+          bot.stopPolling().catch(() => {
+            // Ignore errors during stop
+          });
+        }
       }
     });
 
@@ -482,10 +528,10 @@ export async function stopTelegramBot(): Promise<void> {
 
 // ─── Getters for Admin Dashboard ──────────────────────────────────────────
 
-export function getSubmittedForms(): UserSession[] {
-  return submittedForms;
+export async function getSubmittedForms() {
+  return db.getAllTelegramForms();
 }
 
-export function clearSubmittedForms(): void {
-  submittedForms.length = 0;
+export async function getTelegramFormsByStatus(status: string) {
+  return db.getTelegramFormsByStatus(status);
 }

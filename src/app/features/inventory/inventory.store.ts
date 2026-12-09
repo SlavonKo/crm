@@ -1,20 +1,22 @@
-import { computed, Injectable, signal } from '@angular/core';
+import { computed, inject, Injectable, signal } from '@angular/core';
+import { HttpClient } from '@angular/common/http';
+import { firstValueFrom } from 'rxjs';
 import { InventoryItem, CreateInventoryItemPayload } from '../../data/models/inventory-item.model';
-import { MOCK_INVENTORY } from '../../data/mock';
-
-let itemIdCounter = 100;
+import { ConfigService } from '../../core/config.service';
 
 /**
  * InventoryStore — Signal-based state store for the Inventory feature.
- * Currently backed by in-memory mock data. Firebase integration is planned
- * for a later phase — all public method signatures are intentionally identical
- * to the Firestore version so the switch will be transparent to components.
+ * Backed by REST API (http://localhost:3001/api/v1).
  */
 @Injectable({ providedIn: 'root' })
 export class InventoryStore {
+  readonly #http = inject(HttpClient);
+  readonly #config = inject(ConfigService);
+  readonly #apiUrl = `${this.#config.apiBaseUrl}/inventory`;
+
   // ─── Writable state ────────────────────────────────────────────────────────
 
-  readonly items       = signal<InventoryItem[]>([...MOCK_INVENTORY]);
+  readonly items       = signal<InventoryItem[]>([]);
   readonly isLoading   = signal(false);
   readonly error       = signal<string | null>(null);
   readonly searchQuery = signal('');
@@ -47,35 +49,111 @@ export class InventoryStore {
   // ─── Actions ──────────────────────────────────────────────────────────────
 
   async loadAll(): Promise<void> {
-    // Data is pre-loaded from mock; nothing to fetch.
+    this.isLoading.set(true);
+    this.error.set(null);
+    try {
+      const response = await firstValueFrom(
+        this.#http.get<any[]>(this.#apiUrl)
+      );
+      this.items.set(response.map(i => ({
+        ...i,
+        createdAt: new Date(i.createdAt),
+        updatedAt: new Date(i.updatedAt),
+        lastRestockedAt: i.lastRestockedAt ? new Date(i.lastRestockedAt) : undefined,
+      })));
+    } catch (err: any) {
+      this.error.set(err.message || 'Failed to load inventory');
+      console.error('Error loading inventory:', err);
+    } finally {
+      this.isLoading.set(false);
+    }
   }
 
   async create(payload: CreateInventoryItemPayload): Promise<string> {
-    const id = `inv-${++itemIdCounter}`;
-    const now = new Date();
-    const newItem: InventoryItem = { id, ...payload, createdAt: now, updatedAt: now };
-    this.items.update(list => [...list, newItem]);
-    return id;
+    this.isLoading.set(true);
+    this.error.set(null);
+    try {
+      const response = await firstValueFrom(
+        this.#http.post<any>(this.#apiUrl, payload)
+      );
+      const item = {
+        ...response,
+        createdAt: new Date(response.createdAt),
+        updatedAt: new Date(response.updatedAt),
+        lastRestockedAt: response.lastRestockedAt ? new Date(response.lastRestockedAt) : undefined,
+      };
+      this.items.update(list => [...list, item]);
+      return item.id;
+    } catch (err: any) {
+      this.error.set(err.message || 'Failed to create item');
+      throw err;
+    } finally {
+      this.isLoading.set(false);
+    }
   }
 
   async update(id: string, patch: Partial<InventoryItem>): Promise<void> {
-    this.items.update(list =>
-      list.map(i => i.id === id ? { ...i, ...patch, updatedAt: new Date() } : i)
-    );
+    this.isLoading.set(true);
+    this.error.set(null);
+    try {
+      const response = await firstValueFrom(
+        this.#http.patch<any>(`${this.#apiUrl}/${id}`, patch)
+      );
+      const item = {
+        ...response,
+        createdAt: new Date(response.createdAt),
+        updatedAt: new Date(response.updatedAt),
+        lastRestockedAt: response.lastRestockedAt ? new Date(response.lastRestockedAt) : undefined,
+      };
+      this.items.update(list =>
+        list.map(i => i.id === id ? item : i)
+      );
+    } catch (err: any) {
+      this.error.set(err.message || 'Failed to update item');
+      throw err;
+    } finally {
+      this.isLoading.set(false);
+    }
   }
 
   async adjustQuantity(id: string, delta: number): Promise<void> {
-    const item = this.items().find(i => i.id === id);
-    if (!item) throw new Error(`InventoryStore: item ${id} not found`);
-    const newQty = Math.max(0, item.quantity + delta);
-    return this.update(id, {
-      quantity: newQty,
-      lastRestockedAt: delta > 0 ? new Date() : item.lastRestockedAt,
-    });
+    this.isLoading.set(true);
+    this.error.set(null);
+    try {
+      const response = await firstValueFrom(
+        this.#http.patch<any>(`${this.#apiUrl}/${id}/adjust`, { delta })
+      );
+      const item = {
+        ...response,
+        createdAt: new Date(response.createdAt),
+        updatedAt: new Date(response.updatedAt),
+        lastRestockedAt: response.lastRestockedAt ? new Date(response.lastRestockedAt) : undefined,
+      };
+      this.items.update(list =>
+        list.map(i => i.id === id ? item : i)
+      );
+    } catch (err: any) {
+      this.error.set(err.message || 'Failed to adjust quantity');
+      throw err;
+    } finally {
+      this.isLoading.set(false);
+    }
   }
 
   async delete(id: string): Promise<void> {
-    this.items.update(list => list.filter(i => i.id !== id));
+    this.isLoading.set(true);
+    this.error.set(null);
+    try {
+      await firstValueFrom(
+        this.#http.delete(`${this.#apiUrl}/${id}`)
+      );
+      this.items.update(list => list.filter(i => i.id !== id));
+    } catch (err: any) {
+      this.error.set(err.message || 'Failed to delete item');
+      throw err;
+    } finally {
+      this.isLoading.set(false);
+    }
   }
 
   setSearch(query: string): void {

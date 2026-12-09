@@ -152,12 +152,15 @@ export class AuthService {
       return false;
     }
 
+    console.log(`[TOTP] Verifying first-time setup code for ${user.email}...`);
     const valid = await this.#totp.verify(code, secret);
     if (!valid) {
+      console.error(`[TOTP] Code verification failed for ${user.email}`);
       this.authError.set('Невірний код. Перевірте час на пристрої.');
       return false;
     }
 
+    console.log(`[TOTP] Code verified successfully for ${user.email}`);
     // Persist the secret and complete sign-in
     this.#saveTotpSecret(user.email!, secret);
     this.pendingTotpSecret.set(null);
@@ -175,18 +178,23 @@ export class AuthService {
       return false;
     }
 
+    console.log(`[TOTP] Verifying regular TOTP code for ${user.email}...`);
     const secret = this.#loadTotpSecret(user.email);
     if (!secret) {
+      console.error(`[TOTP] No secret found for ${user.email}`);
       this.authError.set('TOTP не налаштовано. Зверніться до адміністратора.');
       return false;
     }
 
+    console.log(`[TOTP] Secret loaded for ${user.email}, verifying code...`);
     const valid = await this.#totp.verify(code, secret);
     if (!valid) {
+      console.error(`[TOTP] Code verification failed for ${user.email}`);
       this.authError.set('Невірний код. Спробуйте ще раз.');
       return false;
     }
 
+    console.log(`[TOTP] Code verified successfully for ${user.email}`);
     this.#completeSignIn(user);
     return true;
   }
@@ -236,17 +244,25 @@ export class AuthService {
   readonly #STORAGE_KEY = 'crm_totp_enc_v1';
 
   #saveTotpSecret(email: string, secret: string): void {
+    console.log(`[TOTP] Saving secret for ${email}:`, secret ? 'OK (length: ' + secret.length + ')' : 'EMPTY');
     const encrypted = CryptoJS.AES.encrypt(secret, this.#STORAGE_KEY).toString();
+    console.log(`[TOTP] Encrypted to:`, encrypted ? 'OK (length: ' + encrypted.length + ')' : 'EMPTY');
     localStorage.setItem(`${TOTP_SECRET_PREFIX}${email}`, encrypted);
   }
 
   #loadTotpSecret(email: string): string | null {
     const raw = localStorage.getItem(`${TOTP_SECRET_PREFIX}${email}`);
-    if (!raw) return null;
+    if (!raw) {
+      console.warn(`[TOTP] No encrypted secret found for ${email}`);
+      return null;
+    }
     try {
       const bytes = CryptoJS.AES.decrypt(raw, this.#STORAGE_KEY);
-      return bytes.toString(CryptoJS.enc.Utf8) || null;
-    } catch {
+      const decrypted = bytes.toString(CryptoJS.enc.Utf8);
+      console.log(`[TOTP] Successfully decrypted secret for ${email}:`, decrypted ? 'OK' : 'EMPTY');
+      return decrypted || null;
+    } catch (err) {
+      console.error(`[TOTP] Failed to decrypt secret for ${email}:`, err);
       return null;
     }
   }

@@ -1,23 +1,24 @@
-import { computed, Injectable, signal } from '@angular/core';
+import { computed, inject, Injectable, signal } from '@angular/core';
+import { HttpClient } from '@angular/common/http';
+import { firstValueFrom } from 'rxjs';
 import { Client } from '../../data/models/client.model';
 import { Motorcycle } from '../../data/models/motorcycle.model';
-import { MOCK_CLIENTS, MOCK_MOTORCYCLES } from '../../data/mock';
-
-let clientIdCounter = 100;
-let motoIdCounter   = 100;
+import { ConfigService } from '../../core/config.service';
 
 /**
  * ClientsStore — Signal-based state store for the Clients feature.
- * Currently backed by in-memory mock data. Firebase integration is planned
- * for a later phase — all public method signatures are intentionally identical
- * to the Firestore version so the switch will be transparent to components.
+ * Backed by REST API (http://localhost:3001/api/v1).
  */
 @Injectable({ providedIn: 'root' })
 export class ClientsStore {
+  readonly #http = inject(HttpClient);
+  readonly #config = inject(ConfigService);
+  readonly #apiUrl = `${this.#config.apiBaseUrl}/clients`;
+
   // ─── Writable state ────────────────────────────────────────────────────────
 
-  readonly clients      = signal<Client[]>([...MOCK_CLIENTS]);
-  readonly motorcycles  = signal<Motorcycle[]>([...MOCK_MOTORCYCLES]);
+  readonly clients      = signal<Client[]>([]);
+  readonly motorcycles  = signal<Motorcycle[]>([]);
   readonly selectedId   = signal<string | null>(null);
   readonly isLoading    = signal(false);
   readonly error        = signal<string | null>(null);
@@ -56,60 +57,151 @@ export class ClientsStore {
   // ─── Actions ──────────────────────────────────────────────────────────────
 
   async loadAll(): Promise<void> {
-    // Data is pre-loaded from mock; nothing to fetch.
+    this.isLoading.set(true);
+    this.error.set(null);
+    try {
+      const response = await firstValueFrom(
+        this.#http.get<any[]>(this.#apiUrl)
+      );
+      this.clients.set(response.map(c => ({
+        ...c,
+        createdAt: new Date(c.createdAt),
+        updatedAt: new Date(c.updatedAt),
+      })));
+      
+      // Extract all motorcycles from clients
+      const allMotos = response.flatMap(c => c.motorcycles || []);
+      this.motorcycles.set(allMotos.map(m => ({
+        ...m,
+        createdAt: new Date(m.createdAt),
+        updatedAt: new Date(m.updatedAt),
+        archivedAt: m.archivedAt ? new Date(m.archivedAt) : undefined,
+      })));
+    } catch (err: any) {
+      this.error.set(err.message || 'Failed to load clients');
+      console.error('Error loading clients:', err);
+    } finally {
+      this.isLoading.set(false);
+    }
   }
 
   async loadOne(_id: string): Promise<void> {
-    // Data is already in memory.
+    // Data is already in memory from loadAll
   }
 
   async create(payload: Omit<Client, 'id' | 'createdAt' | 'updatedAt'>): Promise<string> {
-    const id = `client-${++clientIdCounter}`;
-    const now = new Date();
-    const newClient: Client = { id, ...payload, createdAt: now, updatedAt: now };
-    this.clients.update(list => [...list, newClient]);
-    return id;
+    this.isLoading.set(true);
+    this.error.set(null);
+    try {
+      const response = await firstValueFrom(
+        this.#http.post<Client>(this.#apiUrl, payload)
+      );
+      this.clients.update(list => [...list, {
+        ...response,
+        createdAt: new Date(response.createdAt),
+        updatedAt: new Date(response.updatedAt),
+      }]);
+      return response.id;
+    } catch (err: any) {
+      this.error.set(err.message || 'Failed to create client');
+      throw err;
+    } finally {
+      this.isLoading.set(false);
+    }
   }
 
   async update(id: string, patch: Partial<Client>): Promise<void> {
-    this.clients.update(list =>
-      list.map(c => c.id === id ? { ...c, ...patch, updatedAt: new Date() } : c)
-    );
+    this.isLoading.set(true);
+    this.error.set(null);
+    try {
+      const response = await firstValueFrom(
+        this.#http.patch<Client>(`${this.#apiUrl}/${id}`, patch)
+      );
+      this.clients.update(list =>
+        list.map(c => c.id === id ? {
+          ...response,
+          createdAt: new Date(response.createdAt),
+          updatedAt: new Date(response.updatedAt),
+        } : c)
+      );
+    } catch (err: any) {
+      this.error.set(err.message || 'Failed to update client');
+      throw err;
+    } finally {
+      this.isLoading.set(false);
+    }
   }
 
   async addMotorcycle(
     payload: Omit<Motorcycle, 'id' | 'createdAt' | 'updatedAt' | 'serviceHistory' | 'isArchived'>
   ): Promise<string> {
-    const id = `moto-${++motoIdCounter}`;
-    const now = new Date();
-    const newBike: Motorcycle = {
-      id,
-      ...payload,
-      isArchived: false,
-      serviceHistory: [],
-      createdAt: now,
-      updatedAt: now,
-    };
-    this.motorcycles.update(list => [...list, newBike]);
-    this.clients.update(list =>
-      list.map(c => c.id === payload.clientId
-        ? { ...c, motorcycleIds: [...c.motorcycleIds, id], updatedAt: new Date() }
-        : c
-      )
-    );
-    return id;
+    this.isLoading.set(true);
+    this.error.set(null);
+    try {
+      const response = await firstValueFrom(
+        this.#http.post<Motorcycle>(
+          `${this.#apiUrl}/${payload.clientId}/motorcycles`,
+          payload
+        )
+      );
+      this.motorcycles.update(list => [...list, {
+        ...response,
+        createdAt: new Date(response.createdAt),
+        updatedAt: new Date(response.updatedAt),
+        isArchived: false,
+        serviceHistory: [],
+      }]);
+      return response.id;
+    } catch (err: any) {
+      this.error.set(err.message || 'Failed to add motorcycle');
+      throw err;
+    } finally {
+      this.isLoading.set(false);
+    }
   }
 
   async updateMotorcycle(id: string, patch: Partial<Motorcycle>): Promise<void> {
-    this.motorcycles.update(list =>
-      list.map(m => m.id === id ? { ...m, ...patch, updatedAt: new Date() } : m)
-    );
+    this.isLoading.set(true);
+    this.error.set(null);
+    try {
+      const response = await firstValueFrom(
+        this.#http.patch<Motorcycle>(`/api/v1/motorcycles/${id}`, patch)
+      );
+      this.motorcycles.update(list =>
+        list.map(m => m.id === id ? {
+          ...response,
+          createdAt: new Date(response.createdAt),
+          updatedAt: new Date(response.updatedAt),
+          archivedAt: response.archivedAt ? new Date(response.archivedAt) : undefined,
+        } : m)
+      );
+    } catch (err: any) {
+      this.error.set(err.message || 'Failed to update motorcycle');
+      throw err;
+    } finally {
+      this.isLoading.set(false);
+    }
   }
 
   async archiveMotorcycle(id: string): Promise<void> {
-    this.motorcycles.update(list =>
-      list.map(m => m.id === id ? { ...m, isArchived: true, archivedAt: new Date(), updatedAt: new Date() } : m)
-    );
+    this.isLoading.set(true);
+    this.error.set(null);
+    try {
+      const response = await firstValueFrom(
+        this.#http.post<Motorcycle>(`/api/v1/motorcycles/${id}/archive`, {})
+      );
+      this.motorcycles.update(list =>
+        list.map(m => m.id === id ? {
+          ...response,
+          archivedAt: new Date(response.archivedAt || new Date()),
+        } : m)
+      );
+    } catch (err: any) {
+      this.error.set(err.message || 'Failed to archive motorcycle');
+      throw err;
+    } finally {
+      this.isLoading.set(false);
+    }
   }
 
   async softDelete(_id: string): Promise<void> {

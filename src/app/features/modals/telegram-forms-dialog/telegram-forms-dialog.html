@@ -2,7 +2,7 @@
   <mat-icon class="text-blue-500">smartphone</mat-icon>
   Заявки з Telegram-бота
   @if (telegramStore.count() > 0) {
-    <span class="ml-auto bg-blue-500 text-white text-[11px] font-bold px-2 py-0.5 rounded-full">
+    <span class="ml-auto bg-blue-500 text-white text-xs sm:text-sm font-bold px-2 py-0.5 rounded-full">
       {{ telegramStore.count() }}
     </span>
   }
@@ -16,10 +16,10 @@
     </div>
   } @else {
     <div class="flex flex-col gap-3 py-2">
-      @for (form of telegramStore.forms(); track $index) {
+      @for (form of telegramStore.forms(); track form.userId + '-' + form.submittedAt) {
         <div
           class="rounded-xl border border-slate-200 dark:border-slate-700
-                 bg-slate-50 dark:bg-slate-800/50 p-3"
+                 bg-slate-50 dark:bg-slate-800/50 p-3 space-y-3"
         >
           <!-- Ім'я + час звернення -->
           <div class="flex items-center gap-2 flex-wrap">
@@ -28,7 +28,7 @@
               {{ form.userName }}
             </span>
             @if (form.submittedAt) {
-              <span class="ml-auto text-[11px] text-slate-400">
+              <span class="ml-auto text-xs sm:text-sm text-slate-400">
                 {{ form.submittedAt | date:'dd.MM.yyyy HH:mm' }}
               </span>
             }
@@ -36,7 +36,7 @@
 
           <!-- Послуга -->
           @if (form.service) {
-            <div class="flex items-start gap-2 mt-2 text-sm text-slate-600 dark:text-slate-300">
+            <div class="flex items-start gap-2 text-xs sm:text-sm text-slate-600 dark:text-slate-300">
               <mat-icon class="!w-4 !h-4 !text-base text-slate-400 mt-0.5">build</mat-icon>
               <span>{{ form.service }}</span>
             </div>
@@ -44,14 +44,14 @@
 
           <!-- Деталі послуги -->
           @if (form.serviceDetails) {
-            <div class="flex items-start gap-2 mt-1 text-sm text-slate-600 dark:text-slate-300">
+            <div class="flex items-start gap-2 text-xs sm:text-sm text-slate-600 dark:text-slate-300">
               <mat-icon class="!w-4 !h-4 !text-base text-slate-400 mt-0.5">description</mat-icon>
               <span class="whitespace-pre-wrap">{{ form.serviceDetails }}</span>
             </div>
           }
 
           <!-- Мотоцикл + телефон -->
-          <div class="flex flex-wrap gap-x-4 gap-y-1 mt-2 text-xs text-slate-500 dark:text-slate-400">
+          <div class="flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-500 dark:text-slate-400">
             @if (form.bikeBrand) {
               <span class="flex items-center gap-1">
                 <mat-icon class="!w-3.5 !h-3.5 !text-sm">two_wheeler</mat-icon>
@@ -62,11 +62,38 @@
               <a
                 [href]="'tel:' + form.phone"
                 class="flex items-center gap-1 text-indigo-500 hover:underline"
+                [attr.aria-label]="'Позвонити ' + form.phone"
               >
                 <mat-icon class="!w-3.5 !h-3.5 !text-sm">call</mat-icon>
                 {{ form.phone }}
               </a>
             }
+          </div>
+
+          <!-- Кнопка створення замовлення -->
+          <div class="flex justify-end pt-2 border-t border-slate-200 dark:border-slate-700">
+            <button 
+              mat-flat-button 
+              color="primary" 
+              class="!rounded-lg"
+              (click)="createOrderFromForm(form)"
+              [disabled]="isProcessingForm(form.userId + '-' + form.submittedAt)"
+              [attr.aria-label]="isProcessingForm(form.userId + '-' + form.submittedAt) ? 
+                'Обробляється заявка від ' + form.userName : 
+                'Створити замовлення з заявки від ' + form.userName"
+            >
+              @if (isProcessingForm(form.userId + '-' + form.submittedAt)) {
+                <ng-container>
+                  <mat-spinner diameter="16" class="mr-1"></mat-spinner>
+                  <span>Обробляється...</span>
+                </ng-container>
+              } @else {
+                <ng-container>
+                  <mat-icon class="mr-1">add_circle</mat-icon>
+                  <span>Створити замовлення</span>
+                </ng-container>
+              }
+            </button>
           </div>
         </div>
       }
@@ -76,10 +103,25 @@
 
 <mat-dialog-actions align="end" class="!px-6 !pb-4 gap-2">
   @if (telegramStore.count() > 0) {
-    <button mat-stroked-button (click)="clearAll()" class="text-rose-600">
-      <mat-icon>delete_sweep</mat-icon>
-      <span>Очистити оброблені</span>
+    <button 
+      mat-stroked-button 
+      (click)="clearAll()" 
+      class="text-rose-600"
+      [disabled]="isClearing()"
+      [attr.aria-label]="isClearing() ? 'Очищення оброблених заявок...' : 'Очистити оброблені заявки'"
+    >
+      @if (isClearing()) {
+        <ng-container>
+          <mat-spinner diameter="16" class="mr-1"></mat-spinner>
+          <span>Очищення...</span>
+        </ng-container>
+      } @else {
+        <ng-container>
+          <mat-icon>delete_sweep</mat-icon>
+          <span>Очистити оброблені</span>
+        </ng-container>
+      }
     </button>
   }
-  <button mat-button (click)="close()">Закрити</button>
+  <button mat-button (click)="close()" [disabled]="isClearing()">Закрити</button>
 </mat-dialog-actions>

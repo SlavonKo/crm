@@ -1,19 +1,22 @@
-import { computed, Injectable, signal } from '@angular/core';
+import { computed, inject, Injectable, signal } from '@angular/core';
+import { HttpClient } from '@angular/common/http';
+import { firstValueFrom } from 'rxjs';
 import { MOCK_CALENDAR_EVENTS } from '../../data/mock';
 import { CalendarEvent, CalendarViewMode } from '../../data/models/calendar-event.model';
+import { ConfigService } from '../../core/config.service';
 
 export type { CalendarEvent, CalendarViewMode };
 
-let eventIdCounter = 100;
-
 /**
  * CalendarStore — Signal-based state store for the Calendar/Scheduling feature.
- * Currently backed by in-memory mock data. Firebase integration is planned
- * for a later phase — all public method signatures are intentionally identical
- * to the Firestore version so the switch will be transparent to components.
+ * Backed by REST API (http://localhost:3001/api/v1).
  */
 @Injectable({ providedIn: 'root' })
 export class CalendarStore {
+  readonly #http = inject(HttpClient);
+  readonly #config = inject(ConfigService);
+  readonly #apiUrl = `${this.#config.apiBaseUrl}/calendar`;
+
   // ─── Writable state ────────────────────────────────────────────────────────
 
   readonly events     = signal<CalendarEvent[]>([...MOCK_CALENDAR_EVENTS]);
@@ -54,24 +57,95 @@ export class CalendarStore {
 
   // ─── Actions ──────────────────────────────────────────────────────────────
 
-  async loadRange(_from: Date, _to: Date): Promise<void> {
-    // Data is pre-loaded from mock; nothing to fetch.
+  async loadRange(from: Date, to: Date): Promise<void> {
+    this.isLoading.set(true);
+    this.error.set(null);
+    try {
+      const response = await firstValueFrom(
+        this.#http.get<any[]>(
+          `${this.#apiUrl}?from=${from.toISOString()}&to=${to.toISOString()}`
+        )
+      );
+      this.events.set(response.map(e => ({
+        ...e,
+        start: new Date(e.start),
+        end: new Date(e.end),
+      })));
+    } catch (err: any) {
+      this.error.set(err.message || 'Failed to load events');
+      console.error('Error loading calendar events:', err);
+    } finally {
+      this.isLoading.set(false);
+    }
   }
 
   async createEvent(payload: Omit<CalendarEvent, 'id'>): Promise<string> {
-    const id = `event-${++eventIdCounter}`;
-    this.events.update(list => [...list, { id, ...payload }]);
-    return id;
+    this.isLoading.set(true);
+    this.error.set(null);
+    try {
+      const response = await firstValueFrom(
+        this.#http.post<any>(this.#apiUrl, {
+          ...payload,
+          start: payload.start.toISOString(),
+          end: payload.end.toISOString(),
+        })
+      );
+      const event = {
+        ...response,
+        start: new Date(response.start),
+        end: new Date(response.end),
+      };
+      this.events.update(list => [...list, event]);
+      return event.id;
+    } catch (err: any) {
+      this.error.set(err.message || 'Failed to create event');
+      throw err;
+    } finally {
+      this.isLoading.set(false);
+    }
   }
 
   async updateEvent(id: string, patch: Partial<CalendarEvent>): Promise<void> {
-    this.events.update(list =>
-      list.map(e => e.id === id ? { ...e, ...patch } : e)
-    );
+    this.isLoading.set(true);
+    this.error.set(null);
+    try {
+      const response = await firstValueFrom(
+        this.#http.patch<any>(`${this.#apiUrl}/${id}`, {
+          ...patch,
+          start: patch.start?.toISOString(),
+          end: patch.end?.toISOString(),
+        })
+      );
+      const event = {
+        ...response,
+        start: new Date(response.start),
+        end: new Date(response.end),
+      };
+      this.events.update(list =>
+        list.map(e => e.id === id ? event : e)
+      );
+    } catch (err: any) {
+      this.error.set(err.message || 'Failed to update event');
+      throw err;
+    } finally {
+      this.isLoading.set(false);
+    }
   }
 
   async deleteEvent(id: string): Promise<void> {
-    this.events.update(list => list.filter(e => e.id !== id));
+    this.isLoading.set(true);
+    this.error.set(null);
+    try {
+      await firstValueFrom(
+        this.#http.delete(`${this.#apiUrl}/${id}`)
+      );
+      this.events.update(list => list.filter(e => e.id !== id));
+    } catch (err: any) {
+      this.error.set(err.message || 'Failed to delete event');
+      throw err;
+    } finally {
+      this.isLoading.set(false);
+    }
   }
 
   setActiveDate(date: Date): void {

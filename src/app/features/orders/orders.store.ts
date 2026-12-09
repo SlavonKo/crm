@@ -1,21 +1,23 @@
-import { computed, Injectable, signal } from '@angular/core';
+import { computed, inject, Injectable, signal } from '@angular/core';
+import { HttpClient } from '@angular/common/http';
+import { firstValueFrom } from 'rxjs';
 import { WorkOrder, CreateWorkOrderPayload } from '../../data/models/work-order.model';
 import { OrderStatus } from '../../data/enums/order-status.enum';
-import { MOCK_ORDERS } from '../../data/mock';
-
-let orderIdCounter = 100;
+import { ConfigService } from '../../core/config.service';
 
 /**
  * OrdersStore — Signal-based state store for the Work Orders feature.
- * Currently backed by in-memory mock data. Firebase integration is planned
- * for a later phase — all public method signatures are intentionally identical
- * to the Firestore version so the switch will be transparent to components.
+ * Backed by REST API (http://localhost:3001/api/v1).
  */
 @Injectable({ providedIn: 'root' })
 export class OrdersStore {
+  readonly #http = inject(HttpClient);
+  readonly #config = inject(ConfigService);
+  readonly #apiUrl = `${this.#config.apiBaseUrl}/orders`;
+
   // ─── Writable state ────────────────────────────────────────────────────────
 
-  readonly orders      = signal<WorkOrder[]>([...MOCK_ORDERS]);
+  readonly orders      = signal<WorkOrder[]>([]);
   readonly activeOrder = signal<WorkOrder | null>(null);
   readonly isLoading   = signal(false);
   readonly error       = signal<string | null>(null);
@@ -88,44 +90,138 @@ export class OrdersStore {
   // ─── Actions ──────────────────────────────────────────────────────────────
 
   async loadAll(): Promise<void> {
-    // Data is pre-loaded from mock; nothing to fetch.
+    this.isLoading.set(true);
+    this.error.set(null);
+    try {
+      const response = await firstValueFrom(
+        this.#http.get<any[]>(this.#apiUrl)
+      );
+      this.orders.set(response.map(o => this.#mapOrder(o)));
+    } catch (err: any) {
+      this.error.set(err.message || 'Failed to load orders');
+      console.error('Error loading orders:', err);
+    } finally {
+      this.isLoading.set(false);
+    }
   }
 
   async loadByClient(clientId: string): Promise<void> {
-    // Data is already in memory; components should use a computed filter instead.
+    this.isLoading.set(true);
+    this.error.set(null);
+    try {
+      const response = await firstValueFrom(
+        this.#http.get<any[]>(`${this.#apiUrl}?clientId=${clientId}`)
+      );
+      this.orders.set(response.map(o => this.#mapOrder(o)));
+    } catch (err: any) {
+      this.error.set(err.message || 'Failed to load orders');
+      console.error('Error loading orders:', err);
+    } finally {
+      this.isLoading.set(false);
+    }
   }
 
   async loadOne(id: string): Promise<void> {
-    const order = this.orders().find(o => o.id === id) ?? null;
-    this.activeOrder.set(order);
+    this.isLoading.set(true);
+    this.error.set(null);
+    try {
+      const response = await firstValueFrom(
+        this.#http.get<any>(`${this.#apiUrl}/${id}`)
+      );
+      this.activeOrder.set(this.#mapOrder(response));
+    } catch (err: any) {
+      this.error.set(err.message || 'Failed to load order');
+      console.error('Error loading order:', err);
+    } finally {
+      this.isLoading.set(false);
+    }
   }
 
   async create(payload: CreateWorkOrderPayload): Promise<string> {
-    const id = `order-${++orderIdCounter}`;
-    const now = new Date();
-    const newOrder: WorkOrder = { id, ...payload, createdAt: now, updatedAt: now };
-    this.orders.update(list => [...list, newOrder]);
-    return id;
+    this.isLoading.set(true);
+    this.error.set(null);
+    try {
+      const response = await firstValueFrom(
+        this.#http.post<any>(this.#apiUrl, payload)
+      );
+      const order = this.#mapOrder(response);
+      this.orders.update(list => [...list, order]);
+      return order.id;
+    } catch (err: any) {
+      this.error.set(err.message || 'Failed to create order');
+      throw err;
+    } finally {
+      this.isLoading.set(false);
+    }
   }
 
   async updateStatus(id: string, status: OrderStatus): Promise<void> {
-    return this.update(id, {
-      status,
-      ...(status === OrderStatus.COMPLETED ? { completedAt: new Date() } : {}),
-    });
+    this.isLoading.set(true);
+    this.error.set(null);
+    try {
+      const response = await firstValueFrom(
+        this.#http.patch<any>(`${this.#apiUrl}/${id}/status`, { status })
+      );
+      this.update(id, this.#mapOrder(response));
+    } catch (err: any) {
+      this.error.set(err.message || 'Failed to update order status');
+      throw err;
+    } finally {
+      this.isLoading.set(false);
+    }
   }
 
   async update(id: string, patch: Partial<WorkOrder>): Promise<void> {
-    this.orders.update(list =>
-      list.map(o => o.id === id ? { ...o, ...patch, updatedAt: new Date() } : o)
-    );
-    if (this.activeOrder()?.id === id) {
-      this.activeOrder.update(o => o ? { ...o, ...patch, updatedAt: new Date() } : null);
+    this.isLoading.set(true);
+    this.error.set(null);
+    try {
+      const response = await firstValueFrom(
+        this.#http.patch<any>(`${this.#apiUrl}/${id}`, patch)
+      );
+      const updated = this.#mapOrder(response);
+      this.orders.update(list =>
+        list.map(o => o.id === id ? updated : o)
+      );
+      if (this.activeOrder()?.id === id) {
+        this.activeOrder.set(updated);
+      }
+    } catch (err: any) {
+      this.error.set(err.message || 'Failed to update order');
+      throw err;
+    } finally {
+      this.isLoading.set(false);
     }
   }
 
   async attachAiReceipt(id: string, receiptHtml: string, promptUsed: string): Promise<void> {
-    return this.update(id, { aiGeneratedReceiptHtml: receiptHtml, aiPromptUsed: promptUsed });
+    this.isLoading.set(true);
+    this.error.set(null);
+    try {
+      await firstValueFrom(
+        this.#http.patch<any>(`${this.#apiUrl}/${id}/ai-receipt`, {
+          receiptHtml,
+          promptUsed,
+        })
+      );
+      this.update(id, { aiGeneratedReceiptHtml: receiptHtml, aiPromptUsed: promptUsed });
+    } catch (err: any) {
+      this.error.set(err.message || 'Failed to attach receipt');
+      throw err;
+    } finally {
+      this.isLoading.set(false);
+    }
+  }
+
+  #mapOrder(data: any): WorkOrder {
+    return {
+      ...data,
+      createdAt: new Date(data.createdAt),
+      updatedAt: new Date(data.updatedAt),
+      scheduledDate: data.scheduledDate ? new Date(data.scheduledDate) : undefined,
+      startedAt: data.startedAt ? new Date(data.startedAt) : undefined,
+      estimatedCompletionDate: data.estimatedCompletionDate ? new Date(data.estimatedCompletionDate) : undefined,
+      completedAt: data.completedAt ? new Date(data.completedAt) : undefined,
+    };
   }
 
   setFilter(status: OrderStatus | 'all'): void {

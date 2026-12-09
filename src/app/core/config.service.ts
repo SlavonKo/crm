@@ -9,16 +9,18 @@ import { Injectable } from '@angular/core';
  *
  * Usage:
  *   const config = inject(ConfigService);
- *   config.aiApiUrl  // → '/api/ai' (proxied to Express backend)
+ *   config.apiBaseUrl  // → '/api/v1' (proxied to Express backend)
+ *   config.aiApiUrl    // → '/api/ai' (proxied to Express backend)
  */
 @Injectable({ providedIn: 'root' })
 export class ConfigService {
   private readonly env = (import.meta as unknown as { env: Record<string, string> }).env;
 
-  // ─── AI proxy ──────────────────────────────────────────────────────────────
-  // In development, Angular's proxyConfig forwards /api/* → http://localhost:4000
+  // ─── API ───────────────────────────────────────────────────────────────────
+  // In development, Angular's proxyConfig forwards /api/* → http://localhost:3001
   // In production, the Express server is co-hosted or behind the same reverse proxy.
-  readonly aiApiUrl = '/api/ai';
+  readonly apiBaseUrl = '/api/v1';
+  readonly aiApiUrl   = '/api/ai';
 
   // ─── App ───────────────────────────────────────────────────────────────────
   readonly appName        = 'MotoWorkshop CRM';

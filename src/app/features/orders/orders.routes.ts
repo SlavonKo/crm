@@ -10,6 +10,10 @@ export const ordersRoutes: Routes = [
     loadComponent: () => import('./order-edit/order-edit').then(m => m.OrderEdit),
   },
   {
+    path: ':id/edit',
+    loadComponent: () => import('./order-edit/order-edit').then(m => m.OrderEdit),
+  },
+  {
     path: ':id',
     loadComponent: () => import('./order-detail/order-detail').then(m => m.OrderDetail),
   },

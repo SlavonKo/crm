@@ -1,0 +1,303 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// USERS & AUTH (Telegram + CRM)
+// ═══════════════════════════════════════════════════════════════════════════════
+
+// CRM User (admin, technician)
+model CrmUser {
+  id              String    @id @default(cuid())
+  uid             String    @unique // Firebase UID
+  displayName     String
+  phoneNumber     String    @unique
+  email           String?
+  role            String    // 'admin' | 'technician'
+  avatarUrl       String?
+  totpConfigured  Boolean   @default(false)
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+  lastLoginAt     DateTime  @default(now())
+
+  workOrders      WorkOrder[] @relation("AssignedTechnician")
+  calendarEvents  CalendarEvent[] @relation("EventTechnician")
+
+  @@index([uid])
+  @@index([phoneNumber])
+}
+
+// Telegram User (for bot)
+model TelegramUser {
+  id        Int       @id @default(autoincrement())
+  userId    Int       @unique // Telegram user ID
+  chatId    Int       @unique // Telegram chat ID
+  userName  String?
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  sessions  TelegramSession[]
+  forms     TelegramForm[]
+}
+
+// Session for tracking Telegram user state
+model TelegramSession {
+  id                Int       @id @default(autoincrement())
+  userId            Int
+  user              TelegramUser @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  state             String    @default("main_menu")
+  selectedService   String?
+  serviceDetails    String?
+  bikeBrand         String?
+  phone             String?
+  
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  @@index([userId])
+}
+
+// Service category (for Telegram bot)
+model Service {
+  id              String    @id @default(cuid())
+  name            String
+  icon            String
+  requiresDetails Boolean   @default(false)
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+}
+
+// Telegram Form submission
+model TelegramForm {
+  id              String    @id @default(cuid())
+  userId          Int
+  user            TelegramUser @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  service         String
+  serviceDetails  String?
+  bikeBrand       String?
+  phone           String
+  
+  status          String    @default("submitted") // submitted, in_progress, completed
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  @@index([userId])
+  @@index([status])
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// CLIENTS & MOTORCYCLES
+// ═══════════════════════════════════════════════════════════════════════════════
+
+model Client {
+  id              String    @id @default(cuid())
+  firstName       String
+  lastName        String
+  phone           String
+  email           String?
+  address         String?
+  notes           String?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  motorcycles     Motorcycle[]
+  workOrders      WorkOrder[] @relation("ClientOrder")
+  calendarEvents  CalendarEvent[] @relation("ClientEvent")
+
+  @@index([phone])
+  @@index([email])
+}
+
+model Motorcycle {
+  id              String    @id @default(cuid())
+  clientId        String
+  client          Client    @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  
+  vin             String    @unique
+  make            String
+  model           String
+  year            Int
+  type            String    // 'sport' | 'naked' | 'cruiser' | 'touring' | 'adventure' | 'enduro' | 'motocross' | 'scooter' | 'custom' | 'other'
+  color           String?
+  currentMileage  Int
+  licensePlate    String?
+  
+  isArchived      Boolean   @default(false)
+  archivedAt      DateTime?
+  
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  serviceHistory  ServiceHistoryEntry[]
+  workOrders      WorkOrder[] @relation("MotorcycleOrder")
+  calendarEvents  CalendarEvent[] @relation("MotorcycleEvent")
+
+  @@index([clientId])
+  @@index([isArchived])
+}
+
+model ServiceHistoryEntry {
+  id              String    @id @default(cuid())
+  motorcycleId    String
+  motorcycle      Motorcycle @relation(fields: [motorcycleId], references: [id], onDelete: Cascade)
+  
+  orderId         String
+  date            DateTime
+  mileageAtService Int
+  description     String
+
+  @@index([motorcycleId])
+  @@index([orderId])
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// WORK ORDERS & PARTS
+// ═══════════════════════════════════════════════════════════════════════════════
+
+model WorkOrder {
+  id                        String    @id @default(cuid())
+  clientId                  String
+  client                    Client    @relation("ClientOrder", fields: [clientId], references: [id], onDelete: Cascade)
+  
+  motorcycleId              String
+  motorcycle                Motorcycle @relation("MotorcycleOrder", fields: [motorcycleId], references: [id], onDelete: Cascade)
+  
+  status                    String    // 'draft' | 'pending' | 'in_progress' | 'waiting_parts' | 'completed' | 'invoiced' | 'cancelled'
+  title                     String
+  description               String
+  
+  partsUsed                 PartUsed[]
+  laborItems                LaborItem[]
+  
+  subtotalParts             Float     @default(0)
+  subtotalLabor             Float     @default(0)
+  taxRate                   Float     @default(0.20) // 20% VAT by default
+  totalCost                 Float     @default(0)
+  
+  aiGeneratedReceiptHtml    String?
+  aiPromptUsed              String?
+  
+  assignedTechnicianId      String?
+  assignedTechnician        CrmUser?  @relation("AssignedTechnician", fields: [assignedTechnicianId], references: [id], onDelete: SetNull)
+  
+  manualClientLabel         String?
+  manualMotoLabel           String?
+  
+  scheduledDate             DateTime?
+  startedAt                 DateTime?
+  estimatedCompletionDate   DateTime?
+  completedAt               DateTime?
+  
+  createdAt                 DateTime  @default(now())
+  updatedAt                 DateTime  @updatedAt
+
+  calendarEvent             CalendarEvent?
+
+  @@index([clientId])
+  @@index([motorcycleId])
+  @@index([status])
+  @@index([scheduledDate])
+  @@index([assignedTechnicianId])
+}
+
+model PartUsed {
+  id                String    @id @default(cuid())
+  workOrderId       String
+  workOrder         WorkOrder @relation(fields: [workOrderId], references: [id], onDelete: Cascade)
+  
+  inventoryItemId   String?
+  inventoryItem     InventoryItem? @relation(fields: [inventoryItemId], references: [id], onDelete: SetNull)
+  
+  sku               String
+  name              String
+  quantity          Int
+  unitPrice         Float
+  total             Float     // quantity × unitPrice (denormalized)
+  
+  @@index([workOrderId])
+  @@index([inventoryItemId])
+}
+
+model LaborItem {
+  id                String    @id @default(cuid())
+  workOrderId       String
+  workOrder         WorkOrder @relation(fields: [workOrderId], references: [id], onDelete: Cascade)
+  
+  description       String
+  technicianName    String
+  hours             Float
+  ratePerHour       Float
+  total             Float     // hours × ratePerHour (denormalized)
+  
+  @@index([workOrderId])
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// INVENTORY
+// ═══════════════════════════════════════════════════════════════════════════════
+
+model InventoryItem {
+  id                String    @id @default(cuid())
+  name              String
+  sku               String    @unique
+  category          String
+  brand             String?
+  quantity          Int       @default(0)
+  minThreshold      Int       @default(0)
+  unitPrice         Float     @default(0)
+  location          String?
+  supplierName      String?
+  supplierContact   String?
+  lastRestockedAt   DateTime?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  partsUsed         PartUsed[]
+
+  @@index([sku])
+  @@index([category])
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// CALENDAR
+// ═══════════════════════════════════════════════════════════════════════════════
+
+model CalendarEvent {
+  id                String    @id @default(cuid())
+  orderId           String?   @unique
+  workOrder         WorkOrder? @relation(fields: [orderId], references: [id], onDelete: SetNull)
+  
+  clientId          String?
+  client            Client?   @relation("ClientEvent", fields: [clientId], references: [id], onDelete: SetNull)
+  
+  motorcycleId      String?
+  motorcycle        Motorcycle? @relation("MotorcycleEvent", fields: [motorcycleId], references: [id], onDelete: SetNull)
+  
+  technicianId      String?
+  technician        CrmUser?  @relation("EventTechnician", fields: [technicianId], references: [id], onDelete: SetNull)
+  
+  title             String
+  start             DateTime
+  end               DateTime
+  color             String?
+  notes             String?
+  
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  @@index([orderId])
+  @@index([clientId])
+  @@index([motorcycleId])
+  @@index([technicianId])
+  @@index([start])
+}

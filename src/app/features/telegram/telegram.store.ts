@@ -1,4 +1,4 @@
-import { computed, inject, Injectable, signal, DestroyRef } from '@angular/core';
+import { computed, inject, Injectable, signal, DestroyRef, effect } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { timer, of } from 'rxjs';
@@ -43,6 +43,9 @@ export class TelegramStore {
   readonly forms = signal<TelegramForm[]>([]);
   readonly error = signal<string | null>(null);
 
+  /** Сигнал для управління статусом ініціалізації */
+  private readonly pollingStarted = signal(false);
+
   /** Кількість активних заявок. */
   readonly count = computed(() => this.forms().length);
 
@@ -53,7 +56,14 @@ export class TelegramStore {
   private readonly pollIntervalMs = 15_000;
 
   constructor() {
-    this.startPolling();
+    // Use effect to start polling when store is created
+    // This ensures polling starts immediately on injection
+    effect(() => {
+      if (!this.pollingStarted()) {
+        this.startPolling();
+        this.pollingStarted.set(true);
+      }
+    }, { allowSignalWrites: true });
   }
 
   /**

@@ -5,9 +5,10 @@ import {
 } from '@angular/core';
 import { provideRouter, withComponentInputBinding, withViewTransitions } from '@angular/router';
 import { provideAnimationsAsync } from '@angular/platform-browser/animations/async';
-import { provideHttpClient, withFetch } from '@angular/common/http';
+import { provideHttpClient, withFetch, withInterceptors } from '@angular/common/http';
 import { provideAppTransloco } from './transloco.config';
 import { routes } from '../app.routes';
+import { authInterceptor } from './auth/auth.interceptor';
 
 export const appConfig: ApplicationConfig = {
   providers: [
@@ -23,7 +24,11 @@ export const appConfig: ApplicationConfig = {
     ),
 
     // ── HTTP (used by AiService for Groq calls) ───────────────────────────────
-    provideHttpClient(withFetch()),
+    // withInterceptors registers functional interceptors (Angular 15+ approach)
+    provideHttpClient(
+      withFetch(),
+      withInterceptors([authInterceptor])
+    ),
 
     // ── UI & i18n ─────────────────────────────────────────────────────────────
     provideAnimationsAsync(),
