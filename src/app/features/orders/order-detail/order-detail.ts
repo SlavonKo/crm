@@ -1,4 +1,5 @@
-import { Component, OnInit, effect, inject, input, computed, signal } from '@angular/core';
+import { Component, OnInit, effect, inject, input, computed, signal, DestroyRef } from '@angular/core';
+import { HttpClient } from '@angular/common/http';
 import { Router, RouterLink } from '@angular/router';
 import { OrdersStore } from '../orders.store';
 import { ClientsStore } from '../../clients/clients.store';
@@ -8,12 +9,14 @@ import { MatIconModule } from '@angular/material/icon';
 import { MatCardModule } from '@angular/material/card';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { MatMenuModule } from '@angular/material/menu';
+import { MatSnackBar, MatSnackBarModule } from '@angular/material/snack-bar';
 import { DomSanitizer, SafeHtml } from '@angular/platform-browser';
 import { CommonModule } from '@angular/common';
 import { OrderStatus } from '../../../data/enums/order-status.enum';
 import { getOrderBadgeClass, getOrderStatusLabel, ORDER_STATUS_OPTIONS } from '../order-status.helpers';
 import { UahPipe } from '../../../shared/pipes/uah.pipe';
 import { TranslocoModule } from '@jsverse/transloco';
+import { firstValueFrom } from 'rxjs';
 
 @Component({
   selector: 'app-order-detail',
@@ -26,6 +29,7 @@ import { TranslocoModule } from '@jsverse/transloco';
     MatCardModule,
     MatProgressSpinnerModule,
     MatMenuModule,
+    MatSnackBarModule,
     UahPipe,
     TranslocoModule,
   ],
@@ -38,10 +42,14 @@ export class OrderDetail implements OnInit {
   readonly aiService     = inject(AiService);
   readonly #sanitizer    = inject(DomSanitizer);
   readonly #router       = inject(Router);
+  readonly #http         = inject(HttpClient);
+  readonly #snackBar     = inject(MatSnackBar);
+  readonly #destroyRef   = inject(DestroyRef);
 
   readonly id = input.required<string>();
 
   readonly aiAdvice = signal<string | null>(null);
+  readonly isSendingTelegram = signal(false);
 
   readonly safeReceiptHtml = computed<SafeHtml | null>(() => {
     const html = this.store.activeOrder()?.aiGeneratedReceiptHtml;
@@ -107,6 +115,137 @@ export class OrderDetail implements OnInit {
     } catch (err) {
       this.aiAdvice.set('Could not load AI advice at this time.');
       console.error(err);
+    }
+  }
+
+  // ─── Print receipt ────────────────────────────────────────────────────────
+
+  printReceipt(): void {
+    const receiptHtml = this.store.activeOrder()?.aiGeneratedReceiptHtml;
+    if (!receiptHtml) {
+      this.#snackBar.open('Генеруйте розписку перед друком', 'Закрити', {
+        duration: 3000,
+        panelClass: 'warning',
+      });
+      return;
+    }
+
+    const printWindow = window.open('', '', 'height=600,width=800');
+    if (!printWindow) return;
+
+    // Добавляем стили для печати
+    const css = `
+      <style>
+        body {
+          font-family: Arial, sans-serif;
+          padding: 20px;
+          margin: 0;
+        }
+        @media print {
+          body {
+            margin: 0;
+            padding: 10px;
+          }
+        }
+      </style>
+    `;
+
+    printWindow.document.write(css + receiptHtml);
+    printWindow.document.close();
+
+    // Даем время на рендеринг перед печатью
+    setTimeout(() => {
+      printWindow.print();
+      printWindow.close();
+    }, 250);
+  }
+
+  // ─── Send receipt to Telegram ─────────────────────────────────────────────
+
+  async sendReceiptToTelegram(): Promise<void> {
+    const order = this.store.activeOrder();
+    if (!order || !order.aiGeneratedReceiptHtml) {
+      this.#snackBar.open('Генеруйте розписку перед відправкою', 'Закрити', {
+        duration: 3000,
+        panelClass: 'warning',
+      });
+      return;
+    }
+
+    try {
+      this.isSendingTelegram.set(true);
+      await firstValueFrom(
+        this.#http.post(`/api/orders/${order.id}/send-receipt-telegram`, {
+          receiptHtml: order.aiGeneratedReceiptHtml,
+          clientId: order.clientId,
+        })
+      );
+
+      this.#snackBar.open('Розписка відправлена в Telegram', 'Закрити', {
+        duration: 3000,
+        panelClass: 'success',
+      });
+    } catch (err: any) {
+      console.error('Error sending to Telegram:', err);
+      this.#snackBar.open(
+        err.error?.message || 'Помилка при відправці в Telegram',
+        'Закрити',
+        {
+          duration: 3000,
+          panelClass: 'error',
+        }
+      );
+    } finally {
+      this.isSendingTelegram.set(false);
+    }
+  }
+
+  // ─── Download receipt as PDF ──────────────────────────────────────────────
+
+  async downloadReceiptPdf(): Promise<void> {
+    const order = this.store.activeOrder();
+    if (!order || !order.aiGeneratedReceiptHtml) {
+      this.#snackBar.open('Генеруйте розписку перед завантаженням', 'Закрити', {
+        duration: 3000,
+        panelClass: 'warning',
+      });
+      return;
+    }
+
+    try {
+      // Динамическое подключение html2pdf
+      const html2pdf = (window as any).html2pdf;
+      if (!html2pdf) {
+        throw new Error('html2pdf library not loaded');
+      }
+
+      const element = document.createElement('div');
+      element.innerHTML = order.aiGeneratedReceiptHtml;
+
+      const options = {
+        margin: 10,
+        filename: `receipt-${order.id}.pdf`,
+        image: { type: 'jpeg', quality: 0.98 },
+        html2canvas: { scale: 2 },
+        jsPDF: { orientation: 'portrait', unit: 'mm', format: 'a4' },
+      };
+
+      html2pdf().set(options).from(element).save();
+
+      this.#snackBar.open('Розписка завантажена', 'Закрити', {
+        duration: 3000,
+        panelClass: 'success',
+      });
+    } catch (err) {
+      console.error('Error downloading PDF:', err);
+      this.#snackBar.open(
+        'Помилка при завантаженні PDF. Переконайтеся, що html2pdf встановлено',
+        'Закрити',
+        {
+          duration: 4000,
+          panelClass: 'error',
+        }
+      );
     }
   }
 }

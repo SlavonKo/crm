@@ -3,6 +3,7 @@ import { HttpClient } from '@angular/common/http';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { timer, of } from 'rxjs';
 import { switchMap, tap, catchError } from 'rxjs/operators';
+import { ConfigService } from '../../core/config.service';
 
 // ─── Types ────────────────────────────────────────────────────────────────
 
@@ -38,6 +39,7 @@ interface TelegramFormsResponse {
 export class TelegramStore {
   private readonly http = inject(HttpClient);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly config = inject(ConfigService);
 
   /** Усі заявки, що надійшли через бота і ще не очищені адміном. */
   readonly forms = signal<TelegramForm[]>([]);
@@ -81,7 +83,7 @@ export class TelegramStore {
   }
 
   private fetchForms() {
-    return this.http.get<TelegramFormsResponse>('/api/telegram/forms').pipe(
+    return this.http.get<TelegramFormsResponse>(`${this.config.apiBaseUrl}/telegram/forms`).pipe(
       tap({
         next: (res) => {
           this.forms.set(res.forms ?? []);
@@ -100,7 +102,7 @@ export class TelegramStore {
    */
   clearProcessed(): void {
     this.http
-      .post<{ message: string }>('/api/telegram/forms/clear', {})
+      .post<{ message: string }>(`${this.config.apiBaseUrl}/telegram/forms/clear`, {})
       .subscribe({
         next: () => this.forms.set([]),
         error: () => this.error.set('Не вдалося очистити заявки'),

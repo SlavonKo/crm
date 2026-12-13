@@ -80,9 +80,11 @@ export class Login implements OnInit {
     const nextStep = await this.authService.validateCredentials(email, password);
 
     if (nextStep === 'setup-totp') {
-      // First login — render the QR-code
-      const secret = this.authService.pendingTotpSecret()!;
-      this.qrCodeUrl.set(await this.#totp.getQrCodeDataUrl(secret, email));
+      // First login — QR code получено с бэка
+      const qrCode = this.authService.pendingQrCode();
+      if (qrCode) {
+        this.qrCodeUrl.set(qrCode);
+      }
     }
 
     if (nextStep === 'authenticated') {

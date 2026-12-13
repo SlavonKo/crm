@@ -519,13 +519,6 @@ export class OrderEdit implements OnInit {
     return map;
   });
 
-  /** @deprecated Use normHoursPerRow signal instead. Kept for compatibility during template migration. */
-  filterNormHours(query: string): NormHourEntry[] {
-    const q = (query ?? '').toLowerCase().trim();
-    if (!q) return this.normHoursForBike();
-    return this.normHoursForBike().filter(e => e.operation.toLowerCase().includes(q));
-  }
-
   /**
    * При выборе операции из autocomplete — подставляет описание и норма-часы.
    */

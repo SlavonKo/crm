@@ -85,6 +85,15 @@ router.post('/', validate(CreateWorkOrderSchema), async (req: Request, res: Resp
     // Calculate totals
     const totals = calculateOrderTotals(payload.partsUsed, payload.laborItems, payload.taxRate);
 
+    // Validate that clientId and motorcycleId are provided
+    if (!payload.clientId || payload.clientId.trim() === '') {
+      return res.status(400).json({ error: 'clientId is required' });
+    }
+
+    if (!payload.motorcycleId || payload.motorcycleId.trim() === '') {
+      return res.status(400).json({ error: 'motorcycleId is required' });
+    }
+
     // Create order with parts and labor
     const order = await db.workOrder.create({
       data: {
@@ -135,10 +144,16 @@ router.post('/', validate(CreateWorkOrderSchema), async (req: Request, res: Resp
       },
     });
 
+    console.log(`✓ Order created successfully: ${order.id}`, {
+      client: order.client?.firstName,
+      moto: order.motorcycle?.make,
+      status: order.status,
+    });
+
     res.status(201).json(order);
   } catch (err: any) {
     console.error('Error creating order:', err);
-    res.status(500).json({ error: 'Failed to create order' });
+    res.status(500).json({ error: 'Failed to create order', details: err.message });
   }
 });
 
@@ -365,6 +380,118 @@ router.patch('/:id/ai-receipt', validate(AttachAiReceiptSchema), async (req: Req
   } catch (err) {
     console.error('Error attaching receipt:', err);
     res.status(500).json({ error: 'Failed to attach receipt' });
+  }
+});
+
+/**
+ * POST /api/v1/orders/:id/send-receipt-telegram
+ * Send AI-generated receipt to client via Telegram bot
+ */
+router.post('/:id/send-receipt-telegram', async (req: Request, res: Response) => {
+  try {
+    const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+    const { receiptHtml, clientId } = req.body;
+
+    // Find order
+    const order = await db.workOrder.findUnique({
+      where: { id },
+      include: {
+        client: true,
+      },
+    });
+
+    if (!order) {
+      return notFound(res, 'Work Order', id);
+    }
+
+    // Find client and get Telegram ID
+    const client = await db.client.findUnique({
+      where: { id: clientId || order.clientId },
+      include: {
+        telegramSessions: {
+          take: 1,
+          orderBy: { createdAt: 'desc' },
+        },
+      },
+    });
+
+    if (!client || !client.telegramSessions?.[0]?.telegramUserId) {
+      return res.status(400).json({
+        error: 'Client Telegram ID not found. Please ensure client has interacted with the bot.',
+      });
+    }
+
+    const telegramUserId = client.telegramSessions[0].telegramUserId;
+
+    // Try to send receipt via Telegram bot
+    try {
+      const TelegramBot = (await import('node-telegram-bot-api')).default;
+      const botToken = process.env.TELEGRAM_BOT_TOKEN;
+
+      if (!botToken) {
+        throw new Error('TELEGRAM_BOT_TOKEN not configured');
+      }
+
+      const bot = new TelegramBot(botToken, { polling: false });
+
+      // Convert HTML receipt to plain text message
+      // In production, could also send as HTML or convert to image/PDF
+      const textMessage = `📋 Розписка для замовлення #${order.id}\n\n` +
+        `Послуга: ${order.title}\n` +
+        `Вартість: ${order.totalCost} UAH\n\n` +
+        `Дякуємо! 😊`;
+
+      // Send message to Telegram
+      await bot.sendMessage(telegramUserId, textMessage, { parse_mode: 'HTML' });
+
+      // Also send the HTML as a file document if possible
+      if (receiptHtml) {
+        const receiptFile = Buffer.from(receiptHtml, 'utf-8');
+        await bot.sendDocument(telegramUserId, receiptFile, {
+          filename: `receipt-${order.id}.html`,
+          caption: `HTML розписка для замовлення #${order.id}`,
+        });
+      }
+
+      // Update order with receipt send info
+      await db.workOrder.update({
+        where: { id },
+        data: {
+          receiptSentAt: new Date(),
+          receiptSentVia: 'telegram',
+          updatedAt: new Date(),
+        },
+      });
+
+      res.json({
+        success: true,
+        message: 'Receipt sent to Telegram successfully',
+        telegramUserId,
+      });
+    } catch (botErr: any) {
+      console.error('Error sending via Telegram bot:', botErr);
+      
+      // If bot fails, still mark it as attempted
+      await db.workOrder.update({
+        where: { id },
+        data: {
+          receiptSentAt: new Date(),
+          receiptSentVia: 'telegram_failed',
+          updatedAt: new Date(),
+        },
+      });
+
+      res.status(500).json({
+        error: 'Failed to send receipt via Telegram bot',
+        details: botErr.message,
+      });
+    }
+  } catch (err: any) {
+    console.error('Error in send-receipt-telegram:', err);
+    res.status(500).json({
+      error: 'Failed to send receipt to Telegram',
+      details: err.message,
+    });
   }
 });
 

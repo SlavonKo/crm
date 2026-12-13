@@ -23,7 +23,7 @@ export function authInterceptor(
   const authService = inject(AuthService);
   const router = inject(Router);
 
-  // Skip adding token to auth endpoints and external APIs
+  // Skip adding token to auth endpoints
   if (shouldSkipToken(request.url)) {
     return next(request).pipe(
       catchError((error: HttpErrorResponse) => {
@@ -32,9 +32,8 @@ export function authInterceptor(
     );
   }
 
-  // Get current user and token
-  const user = authService.currentUser();
-  const token = getToken(user);
+  // Get token from sessionStorage
+  const token = getToken();
 
   // Clone request and add Authorization header
   if (token) {
@@ -63,7 +62,7 @@ export function authInterceptor(
  */
 function shouldSkipToken(url: string): boolean {
   // Skip auth endpoints
-  if (url.includes('/api/auth')) {
+  if (url.includes('/auth')) {
     return true;
   }
   // Skip external APIs (e.g., Groq)
@@ -74,25 +73,14 @@ function shouldSkipToken(url: string): boolean {
 }
 
 /**
- * Generate or retrieve the token to send.
- * For development, use specific mock tokens based on user role.
- * In production, this would be a real JWT or Firebase token.
+ * Get token from sessionStorage.
+ * Token is stored after successful TOTP verification.
  */
-function getToken(user: any): string | null {
-  if (!user || !user.uid) {
+function getToken(): string | null {
+  try {
+    return sessionStorage.getItem('auth_token') || null;
+  } catch (error) {
+    console.error('[Auth] Failed to get token from sessionStorage:', error);
     return null;
   }
-
-  // For development, use specific mock tokens based on user role
-  // In production, this would be managed by Firebase Auth or similar
-  if (user.role === 'admin') {
-    return 'admin-token';
-  }
-  if (user.role === 'technician') {
-    return 'tech-token';
-  }
-
-  // For any other case, create a simple dev token
-  // The backend will accept any token and create a dev user
-  return `dev-token-${user.uid}`;
 }

@@ -9,6 +9,7 @@ import { provideHttpClient, withFetch, withInterceptors } from '@angular/common/
 import { provideAppTransloco } from './transloco.config';
 import { routes } from '../app.routes';
 import { authInterceptor } from './auth/auth.interceptor';
+import { FirebaseService } from './firebase/firebase.service';
 
 export const appConfig: ApplicationConfig = {
   providers: [
@@ -34,9 +35,8 @@ export const appConfig: ApplicationConfig = {
     provideAnimationsAsync(),
     provideAppTransloco(),
 
-    // TODO: Firebase — раскомментировать когда будем строить бэкенд
-    // provideFirebaseApp(() => initializeApp(firebaseConfig)),
-    // provideAuth(() => getAuth()),
-    // provideFirestore(() => getFirestore()),
+    // ── Firebase ─────────────────────────────────────────────────────────────
+    // Initialize Firebase service (singleton, provided in root)
+    FirebaseService,
   ],
 };

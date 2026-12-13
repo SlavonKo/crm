@@ -100,7 +100,13 @@
     "aiReceipt": "AI Квитанция",
     "aiReceiptHint": "Формирует профессиональную HTML-квитанцию для клиента через Groq LLM.",
     "generateReceipt": "Сгенерировать квитанцию",
-    "regenerateReceipt": "Перегенерировать квитанцию"
+    "regenerateReceipt": "Перегенерировать квитанцию",
+    "print": "Печать",
+    "printTooltip": "Напечатать квитанцию",
+    "sendTelegram": "Telegram",
+    "sendTelegramTooltip": "Отправить квитанцию клиенту через Telegram",
+    "downloadPdf": "PDF",
+    "downloadPdfTooltip": "Загрузить квитанцию в формате PDF"
   },
   "orderStatus": {
     "draft": "Черновик",

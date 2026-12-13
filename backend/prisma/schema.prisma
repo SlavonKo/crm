@@ -14,24 +14,34 @@ datasource db {
 // USERS & AUTH (Telegram + CRM)
 // ═══════════════════════════════════════════════════════════════════════════════
 
-// CRM User (admin, technician)
+// CRM User (admin, technician) - with auth fields
 model CrmUser {
   id              String    @id @default(cuid())
-  uid             String    @unique // Firebase UID
+  email           String    @unique
   displayName     String
-  phoneNumber     String    @unique
-  email           String?
+  phoneNumber     String?   @unique
+  
+  // Auth fields
+  passwordHash    String    // SHA256 hash
+  totpSecret      String?   // Base32 encoded TOTP secret (encrypted recommended)
+  totpConfigured  Boolean   @default(false)
+  totpVerifiedAt  DateTime? // When TOTP was first verified
+  
+  // Metadata
   role            String    // 'admin' | 'technician'
   avatarUrl       String?
-  totpConfigured  Boolean   @default(false)
+  isActive        Boolean   @default(true)
+  
+  // Timestamps
   createdAt       DateTime  @default(now())
   updatedAt       DateTime  @updatedAt
-  lastLoginAt     DateTime  @default(now())
+  lastLoginAt     DateTime?
 
+  // Relations
   workOrders      WorkOrder[] @relation("AssignedTechnician")
   calendarEvents  CalendarEvent[] @relation("EventTechnician")
 
-  @@index([uid])
+  @@index([email])
   @@index([phoneNumber])
 }
 
@@ -186,6 +196,8 @@ model WorkOrder {
   
   aiGeneratedReceiptHtml    String?
   aiPromptUsed              String?
+  receiptSentAt             DateTime?
+  receiptSentVia            String?   // 'telegram' | 'email' | 'print' | 'telegram_failed'
   
   assignedTechnicianId      String?
   assignedTechnician        CrmUser?  @relation("AssignedTechnician", fields: [assignedTechnicianId], references: [id], onDelete: SetNull)

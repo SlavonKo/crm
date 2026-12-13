@@ -1,54 +1,20 @@
 import { computed, inject, Injectable, signal } from '@angular/core';
 import { Router } from '@angular/router';
-import CryptoJS from 'crypto-js';
+import { HttpClient } from '@angular/common/http';
+import { firstValueFrom } from 'rxjs';
 import { User } from '../../data/models/user.model';
 import { UserRole } from '../../data/enums/user-role.enum';
 import { TotpService } from './totp.service';
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Whitelist
+// Storage keys
 // ─────────────────────────────────────────────────────────────────────────────
-
-/**
- * Authorised email addresses with their display names.
- *
- * TODO: Move to environment variables / backend before production.
- *       To add a new user — append an entry here.
- */
-export interface WhitelistEntry {
-  displayName: string;
-  uid: string;
-}
-
-const WHITELIST_EMAILS: Record<string, WhitelistEntry> = {
-  'kozyrewjacheslav@gmail.com': { displayName: 'Вячеслав К.', uid: 'user-uid-1' },
-  // 'another@example.com': { displayName: 'Another User', uid: 'user-uid-2' },
-};
-
-// ─────────────────────────────────────────────────────────────────────────────
-// Static password (shared for all whitelist users for the prototype phase)
-// ─────────────────────────────────────────────────────────────────────────────
-
-/**
- * Shared CRM password (hashed with SHA-256 for storage).
- *
- * To change the password:
- *   1. Generate a new hash: CryptoJS.SHA256('newpassword').toString()
- *   2. Replace the value below.
- *
- * Current plain-text password: CRM_2026!
- */
-const STATIC_PASSWORD_HASH = CryptoJS.SHA256('CRM_2026!').toString();
-
-// ─────────────────────────────────────────────────────────────────────────────
-// TOTP secrets storage key
-// ─────────────────────────────────────────────────────────────────────────────
-
-/** localStorage key prefix for per-user TOTP secrets. */
-const TOTP_SECRET_PREFIX = 'crm_totp_';
 
 /** sessionStorage key for the authenticated user session. */
 const SESSION_KEY = 'crm_user';
+
+/** sessionStorage key for auth token */
+const TOKEN_KEY = 'auth_token';
 
 /** Cookie name for remembering the last used email. */
 const REMEMBERED_EMAIL_COOKIE = 'crm_email';
@@ -65,6 +31,9 @@ export type AuthStep = 'credentials' | 'totp' | 'setup-totp' | 'authenticated';
 export class AuthService {
   readonly #totp   = inject(TotpService);
   readonly #router = inject(Router);
+  readonly #http   = inject(HttpClient);
+
+  #apiUrl = '/api/v1/auth';
 
   // ─── State ─────────────────────────────────────────────────────────────────
 
@@ -78,8 +47,11 @@ export class AuthService {
   /** Holds the partially-verified user (passed step 1) until TOTP is confirmed. */
   readonly #pendingUser    = signal<User | null>(null);
 
-  /** Holds the newly-generated TOTP secret during first-time setup. */
-  readonly pendingTotpSecret = signal<string | null>(null);
+  /** Holds the QR code from backend during first-time setup. */
+  readonly pendingQrCode   = signal<string | null>(null);
+
+  /** Current session ID from backend (for TOTP verification) */
+  readonly #sessionId      = signal<string | null>(null);
 
   // ─── Derived state ─────────────────────────────────────────────────────────
 
@@ -90,82 +62,121 @@ export class AuthService {
   // ─── Step 1: credentials ───────────────────────────────────────────────────
 
   /**
-   * Validate email + password.
-   * On success, advances to TOTP step (or TOTP-setup if first login).
-   * Returns the next step name, or null on failure.
+   * Validate email + password on backend.
+   * Returns the next auth step, or null on failure.
    */
   async validateCredentials(email: string, password: string): Promise<AuthStep | null> {
     this.authError.set(null);
-    const normalised = email.trim().toLowerCase();
-    const entry      = WHITELIST_EMAILS[normalised];
+    this.isLoading.set(true);
 
-    if (!entry) {
-      this.authError.set('Цей email не має доступу до CRM.');
+    try {
+      const response = await firstValueFrom(
+        this.#http.post<any>(`${this.#apiUrl}/login`, {
+          email: email.trim().toLowerCase(),
+          password,
+        })
+      );
+
+      console.log('[Auth] Login response:', response);
+
+      // Store session ID for next step
+      this.#sessionId.set(response.sessionId);
+
+      // If first-time setup, store QR code
+      if (response.step === 'setup-totp' && response.qrCode) {
+        this.pendingQrCode.set(response.qrCode);
+      }
+
+      // Store minimal user info for now
+      this.#pendingUser.set({
+        uid: response.email,
+        displayName: email,
+        email: response.email,
+        phoneNumber: '',
+        role: UserRole.ADMIN,
+        totpConfigured: response.totpConfigured,
+        createdAt: new Date(),
+        lastLoginAt: new Date(),
+      });
+
+      this.#saveRememberedEmail(response.email);
+      this.authStep.set(response.step);
+
+      return response.step;
+    } catch (error: any) {
+      console.error('[Auth] Credentials error:', error);
+      this.authError.set(
+        error.error?.message || 'Невірний email або пароль.'
+      );
       return null;
-    }
-
-    const inputHash = CryptoJS.SHA256(password).toString();
-    if (inputHash !== STATIC_PASSWORD_HASH) {
-      this.authError.set('Невірний пароль.');
-      return null;
-    }
-
-    // Build the pending user object
-    const user: User = {
-      uid:            entry.uid,
-      displayName:    entry.displayName,
-      email:          normalised,
-      phoneNumber:    '',
-      role:           UserRole.ADMIN,
-      totpConfigured: this.#hasTotpSecret(normalised),
-      createdAt:      new Date(),
-      lastLoginAt:    new Date(),
-    };
-
-    this.#pendingUser.set(user);
-    this.#saveRememberedEmail(normalised);
-
-    if (user.totpConfigured) {
-      this.authStep.set('totp');
-      return 'totp';
-    } else {
-      // First login — generate a secret and show QR-code
-      const secret = this.#totp.generateSecret();
-      this.pendingTotpSecret.set(secret);
-      this.authStep.set('setup-totp');
-      return 'setup-totp';
+    } finally {
+      this.isLoading.set(false);
     }
   }
 
   // ─── Step 2a: first-time TOTP setup ────────────────────────────────────────
 
   /**
-   * Called after the user scans the QR-code and enters their first code.
-   * Saves the secret and completes sign-in.
+   * Confirm first-time TOTP setup by verifying the code.
    */
   async confirmTotpSetup(code: string): Promise<boolean> {
-    const secret = this.pendingTotpSecret();
-    const user   = this.#pendingUser();
+    const user = this.#pendingUser();
+    const sessionId = this.#sessionId();
 
-    if (!secret || !user) {
+    if (!user?.email || !sessionId) {
       this.authError.set('Сесія застаріла. Поверніться до початку.');
       return false;
     }
 
-    console.log(`[TOTP] Verifying first-time setup code for ${user.email}...`);
-    const valid = await this.#totp.verify(code, secret);
-    if (!valid) {
-      console.error(`[TOTP] Code verification failed for ${user.email}`);
-      this.authError.set('Невірний код. Перевірте час на пристрої.');
-      return false;
-    }
+    this.isLoading.set(true);
 
-    console.log(`[TOTP] Code verified successfully for ${user.email}`);
-    // Persist the secret and complete sign-in
-    this.#saveTotpSecret(user.email!, secret);
-    this.pendingTotpSecret.set(null);
-    this.#completeSignIn({ ...user, totpConfigured: true });
-    return true;
+    try {
+      const response = await firstValueFrom(
+        this.#http.post<any>(
+          `${this.#apiUrl}/confirm-totp-setup`,
+          {
+            email: user.email,
+            code,
+          },
+          {
+            headers: { 'X-Session-Id': sessionId },
+          }
+        )
+      );
+
+      console.log('[Auth] TOTP setup confirmed');
+
+      if (response.success && response.token && response.user) {
+        // Save token to sessionStorage
+        sessionStorage.setItem(TOKEN_KEY, response.token);
+
+        // Complete sign-in
+        const completeUser: User = {
+          uid: response.user.uid,
+          displayName: response.user.displayName,
+          email: response.user.email,
+          phoneNumber: '',
+          role: UserRole.ADMIN,
+          totpConfigured: true,
+          createdAt: new Date(),
+          lastLoginAt: new Date(),
+        };
+
+        this.#completeSignIn(completeUser);
+        return true;
+      }
+
+      this.authError.set('Не вдалося завершити налаштування TOTP.');
+      return false;
+    } catch (error: any) {
+      console.error('[Auth] Confirm TOTP error:', error);
+      this.authError.set(
+        error.error?.message || 'Невірний код. Спробуйте ще раз.'
+      );
+      return false;
+    } finally {
+      this.isLoading.set(false);
+    }
   }
 
   // ─── Step 2b: regular TOTP verification ────────────────────────────────────
@@ -173,30 +184,62 @@ export class AuthService {
   /** Verify a 6-digit TOTP code for the pending user. */
   async verifyTotp(code: string): Promise<boolean> {
     const user = this.#pendingUser();
-    if (!user?.email) {
+    const sessionId = this.#sessionId();
+
+    if (!user?.email || !sessionId) {
       this.authError.set('Сесія застаріла. Поверніться до початку.');
       return false;
     }
 
-    console.log(`[TOTP] Verifying regular TOTP code for ${user.email}...`);
-    const secret = this.#loadTotpSecret(user.email);
-    if (!secret) {
-      console.error(`[TOTP] No secret found for ${user.email}`);
-      this.authError.set('TOTP не налаштовано. Зверніться до адміністратора.');
-      return false;
-    }
+    this.isLoading.set(true);
 
-    console.log(`[TOTP] Secret loaded for ${user.email}, verifying code...`);
-    const valid = await this.#totp.verify(code, secret);
-    if (!valid) {
-      console.error(`[TOTP] Code verification failed for ${user.email}`);
-      this.authError.set('Невірний код. Спробуйте ще раз.');
-      return false;
-    }
+    try {
+      const response = await firstValueFrom(
+        this.#http.post<any>(
+          `${this.#apiUrl}/verify-totp`,
+          {
+            email: user.email,
+            code,
+          },
+          {
+            headers: { 'X-Session-Id': sessionId },
+          }
+        )
+      );
 
-    console.log(`[TOTP] Code verified successfully for ${user.email}`);
-    this.#completeSignIn(user);
-    return true;
+      console.log('[Auth] TOTP verified');
+
+      if (response.success && response.token && response.user) {
+        // Save token to sessionStorage
+        sessionStorage.setItem(TOKEN_KEY, response.token);
+
+        // Complete sign-in
+        const completeUser: User = {
+          uid: response.user.uid,
+          displayName: response.user.displayName,
+          email: response.user.email,
+          phoneNumber: '',
+          role: UserRole.ADMIN,
+          totpConfigured: true,
+          createdAt: new Date(),
+          lastLoginAt: new Date(),
+        };
+
+        this.#completeSignIn(completeUser);
+        return true;
+      }
+
+      this.authError.set('Не вдалося верифікувати код.');
+      return false;
+    } catch (error: any) {
+      console.error('[Auth] Verify TOTP error:', error);
+      this.authError.set(
+        error.error?.message || 'Невірний код. Спробуйте ще раз.'
+      );
+      return false;
+    } finally {
+      this.isLoading.set(false);
+    }
   }
 
   // ─── Sign out ───────────────────────────────────────────────────────────────
@@ -206,6 +249,7 @@ export class AuthService {
     this.#pendingUser.set(null);
     this.authStep.set('credentials');
     sessionStorage.removeItem(SESSION_KEY);
+    sessionStorage.removeItem(TOKEN_KEY);
     this.#clearRememberedEmail();
     this.#router.navigateByUrl('/login');
   }
@@ -230,45 +274,6 @@ export class AuthService {
     } catch {
       return null;
     }
-  }
-
-  // ─── TOTP secret storage ────────────────────────────────────────────────────
-
-  /**
-   * Secrets are stored in localStorage (device-specific, browser-persistent).
-   * They are NOT sensitive by themselves — without the device they're useless —
-   * but we encrypt them with a static app key as a lightweight protection layer.
-   *
-   * TODO: In production, store secrets server-side (Firebase / backend).
-   */
-  readonly #STORAGE_KEY = 'crm_totp_enc_v1';
-
-  #saveTotpSecret(email: string, secret: string): void {
-    console.log(`[TOTP] Saving secret for ${email}:`, secret ? 'OK (length: ' + secret.length + ')' : 'EMPTY');
-    const encrypted = CryptoJS.AES.encrypt(secret, this.#STORAGE_KEY).toString();
-    console.log(`[TOTP] Encrypted to:`, encrypted ? 'OK (length: ' + encrypted.length + ')' : 'EMPTY');
-    localStorage.setItem(`${TOTP_SECRET_PREFIX}${email}`, encrypted);
-  }
-
-  #loadTotpSecret(email: string): string | null {
-    const raw = localStorage.getItem(`${TOTP_SECRET_PREFIX}${email}`);
-    if (!raw) {
-      console.warn(`[TOTP] No encrypted secret found for ${email}`);
-      return null;
-    }
-    try {
-      const bytes = CryptoJS.AES.decrypt(raw, this.#STORAGE_KEY);
-      const decrypted = bytes.toString(CryptoJS.enc.Utf8);
-      console.log(`[TOTP] Successfully decrypted secret for ${email}:`, decrypted ? 'OK' : 'EMPTY');
-      return decrypted || null;
-    } catch (err) {
-      console.error(`[TOTP] Failed to decrypt secret for ${email}:`, err);
-      return null;
-    }
-  }
-
-  #hasTotpSecret(email: string): boolean {
-    return !!localStorage.getItem(`${TOTP_SECRET_PREFIX}${email}`);
   }
 
   // ─── Remembered email (cookie) ──────────────────────────────────────────────

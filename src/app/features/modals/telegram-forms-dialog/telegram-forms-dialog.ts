@@ -48,9 +48,10 @@ export class TelegramFormsDialogComponent {
   }
 
   /**
-   * Обробляє вибрану заявку та переходить на сторінку створення замовлення
-   * з передзаповненими даними (клієнт, мотоцикл, описом послуги).
-   * Якщо клієнта немає, створює замовлення одразу як "вручну".
+   * Обробляє вибрану заявку:
+   * 1. Показує діалог вибору/створення клієнта
+   * 2. Якщо клієнт вибран - переходить на редагування замовлення з передзаповленими даними
+   * 3. Якщо клієнт новий - створює його та переходить на редагування
    */
   async createOrderFromForm(form: TelegramForm): Promise<void> {
     // Prevent multiple simultaneous operations
@@ -62,8 +63,9 @@ export class TelegramFormsDialogComponent {
     this.processingFormId.set(formId);
 
     try {
+      // Show client selection/creation dialog
       await this.formsService.processForm(form);
-      // Закриваємо діалог після успішної навігації
+      // Close this dialog after successful navigation
       this.dialogRef.close();
     } catch (error) {
       console.error('Error processing form:', error);

@@ -19,6 +19,7 @@ import inventoryRouter from './routes/inventory.js';
 import calendarRouter from './routes/calendar.js';
 import aiRouter from './routes/ai.js';
 import authRouter from './routes/auth.js';
+import telegramRouter from './routes/telegram.js';
 
 const PORT = process.env.PORT || 3001;
 const ALLOWED_ORIGINS = (process.env.ALLOWED_ORIGINS || 'http://localhost:4200,http://localhost:3000').split(',');
@@ -60,6 +61,7 @@ app.use('/api/v1/orders', authMiddleware, ordersRouter);
 app.use('/api/v1/inventory', authMiddleware, inventoryRouter);
 app.use('/api/v1/calendar', authMiddleware, calendarRouter);
 app.use('/api/v1/ai', authMiddleware, aiRouter);
+app.use('/api/v1/telegram', authMiddleware, telegramRouter);
 
 // Health check
 app.get('/api/health', (req, res) => {

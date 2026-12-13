@@ -276,7 +276,7 @@
               }
             </div>
 
-            <div class="mt-4 pt-4 border-t border-slate-100 dark:border-slate-800/80">
+            <div class="mt-4 pt-4 border-t border-slate-100 dark:border-slate-800/80 space-y-2">
               <button mat-flat-button color="primary" class="w-full !rounded-xl" [disabled]="aiService.isLoading()" (click)="generateAiReceipt()">
                 @if (aiService.isLoading() && safeReceiptHtml()) {
                   <mat-spinner diameter="18" class="inline-block mr-2"></mat-spinner>
@@ -285,6 +285,24 @@
                 }
                 {{ safeReceiptHtml() ? ('orders.regenerateReceipt' | transloco) : ('orders.generateReceipt' | transloco) }}
               </button>
+
+              @if (safeReceiptHtml()) {
+                <div class="grid grid-cols-3 gap-2">
+                  <button mat-stroked-button color="primary" class="!rounded-xl" (click)="printReceipt()" title="{{ 'orders.printTooltip' | transloco }}">
+                    <mat-icon>print</mat-icon>
+                  </button>
+                  <button mat-stroked-button color="accent" class="!rounded-xl" [disabled]="isSendingTelegram()" (click)="sendReceiptToTelegram()" title="{{ 'orders.sendTelegramTooltip' | transloco }}">
+                    @if (isSendingTelegram()) {
+                      <mat-spinner diameter="18"></mat-spinner>
+                    } @else {
+                      <mat-icon>send</mat-icon>
+                    }
+                  </button>
+                  <button mat-stroked-button color="primary" class="!rounded-xl" (click)="downloadReceiptPdf()" title="{{ 'orders.downloadPdfTooltip' | transloco }}">
+                    <mat-icon>download</mat-icon>
+                  </button>
+                </div>
+              }
             </div>
           </mat-card>
 

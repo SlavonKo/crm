@@ -5,6 +5,73 @@
 import { z } from 'zod';
 
 // ═══════════════════════════════════════════════════════════════════════════════
+// AUTHENTICATION
+// ═══════════════════════════════════════════════════════════════════════════════
+
+/**
+ * Step 1: Email + Password login request
+ */
+export const LoginRequestSchema = z.object({
+  email: z
+    .string()
+    .min(1, 'Email is required')
+    .email('Invalid email address')
+    .transform(val => val.trim().toLowerCase()),
+  password: z.string().min(1, 'Password is required'),
+});
+
+export type LoginRequest = z.infer<typeof LoginRequestSchema>;
+
+/**
+ * Step 2a: First-time TOTP setup confirmation
+ */
+export const ConfirmTotpSetupSchema = z.object({
+  email: z.string().email(),
+  code: z.string().regex(/^\d{6}$/, 'Code must be 6 digits'),
+});
+
+export type ConfirmTotpSetup = z.infer<typeof ConfirmTotpSetupSchema>;
+
+/**
+ * Step 2b: Regular TOTP verification
+ */
+export const VerifyTotpSchema = z.object({
+  email: z.string().email(),
+  code: z.string().regex(/^\d{6}$/, 'Code must be 6 digits'),
+});
+
+export type VerifyTotp = z.infer<typeof VerifyTotpSchema>;
+
+/**
+ * Login response - sent to frontend after credentials validation
+ * Frontend will display QR code if setupRequired=true, or ask for TOTP code if setupRequired=false
+ */
+export const LoginResponseSchema = z.object({
+  step: z.enum(['totp', 'setup-totp']),
+  email: z.string().email(),
+  totpConfigured: z.boolean(),
+  qrCode: z.string().optional(), // Data URL for QR code (only if setupRequired=true)
+});
+
+export type LoginResponse = z.infer<typeof LoginResponseSchema>;
+
+/**
+ * TOTP verification response - sent when user confirms code
+ */
+export const TotpVerificationResponseSchema = z.object({
+  success: z.boolean(),
+  token: z.string().optional(), // JWT or session token
+  user: z.object({
+    uid: z.string(),
+    email: z.string().email(),
+    displayName: z.string(),
+    role: z.string(),
+  }).optional(),
+});
+
+export type TotpVerificationResponse = z.infer<typeof TotpVerificationResponseSchema>;
+
+// ═══════════════════════════════════════════════════════════════════════════════
 // ENUMS
 // ═══════════════════════════════════════════════════════════════════════════════
 

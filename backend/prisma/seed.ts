@@ -1,47 +1,56 @@
 import { PrismaClient } from '@prisma/client';
+import CryptoJS from 'crypto-js';
 
 const prisma = new PrismaClient();
 
 async function main() {
   console.log('🌱 Starting database seed...');
 
+  // Password hash (SHA256 of 'CRM_2026!')
+  const passwordHash = CryptoJS.SHA256('CRM_2026!').toString();
+
   // ─────────────────────────────────────────────────────────────────────────
   // CRM Users
   // ─────────────────────────────────────────────────────────────────────────
 
   const adminUser = await prisma.crmUser.upsert({
-    where: { uid: 'admin-001' },
+    where: { email: 'kozyrewjacheslav@gmail.com' },
     update: {},
     create: {
-      uid: 'admin-001',
-      displayName: 'Іван Адмін',
+      email: 'kozyrewjacheslav@gmail.com',
+      displayName: 'Вячеслав К.',
       phoneNumber: '+380671234567',
-      email: 'admin@motoworkshop.ua',
+      passwordHash: passwordHash,
       role: 'admin',
       avatarUrl: 'https://api.dicebear.com/7.x/avataaars/svg?seed=admin',
       totpConfigured: false,
+      isActive: true,
       createdAt: new Date('2024-01-01'),
-      lastLoginAt: new Date(),
+      lastLoginAt: null,
     },
   });
 
   const techUser = await prisma.crmUser.upsert({
-    where: { uid: 'tech-001' },
+    where: { email: 'tech@motoworkshop.ua' },
     update: {},
     create: {
-      uid: 'tech-001',
+      email: 'tech@motoworkshop.ua',
       displayName: 'Петро Технік',
       phoneNumber: '+380672345678',
-      email: 'tech@motoworkshop.ua',
+      passwordHash: passwordHash,
       role: 'technician',
       avatarUrl: 'https://api.dicebear.com/7.x/avataaars/svg?seed=tech',
       totpConfigured: false,
+      isActive: true,
       createdAt: new Date('2024-01-15'),
-      lastLoginAt: new Date(),
+      lastLoginAt: null,
     },
   });
 
-  console.log('✅ CRM Users created:', { adminUser: adminUser.uid, techUser: techUser.uid });
+  console.log('✅ CRM Users created:', { 
+    admin: adminUser.email, 
+    tech: techUser.email 
+  });
 
   // ─────────────────────────────────────────────────────────────────────────
   // Clients
@@ -251,9 +260,10 @@ async function main() {
   });
 
   // Add parts to order1
-  await prisma.partUsed.create({
-    data: {
-      id: 'part-001-01',
+  await prisma.partUsed.upsert({
+    where: { id: 'part-001-01' },
+    update: {},
+    create: {
       workOrderId: order1.id,
       inventoryItemId: item1.id,
       sku: item1.sku,
@@ -265,9 +275,10 @@ async function main() {
   });
 
   // Add labor to order1
-  await prisma.laborItem.create({
-    data: {
-      id: 'labor-001-01',
+  await prisma.laborItem.upsert({
+    where: { id: 'labor-001-01' },
+    update: {},
+    create: {
       workOrderId: order1.id,
       description: 'Заміна масла',
       technicianName: 'Петро Технік',
@@ -300,9 +311,10 @@ async function main() {
   });
 
   // Add parts to order2
-  await prisma.partUsed.create({
-    data: {
-      id: 'part-002-01',
+  await prisma.partUsed.upsert({
+    where: { id: 'part-002-01' },
+    update: {},
+    create: {
       workOrderId: order2.id,
       inventoryItemId: item2.id,
       sku: item2.sku,
@@ -314,9 +326,10 @@ async function main() {
   });
 
   // Add labor to order2
-  await prisma.laborItem.create({
-    data: {
-      id: 'labor-002-01',
+  await prisma.laborItem.upsert({
+    where: { id: 'labor-002-01' },
+    update: {},
+    create: {
       workOrderId: order2.id,
       description: 'Заміна гальмівних колодок',
       technicianName: 'Петро Технік',
@@ -332,9 +345,10 @@ async function main() {
   // Calendar Events
   // ─────────────────────────────────────────────────────────────────────────
 
-  const event1 = await prisma.calendarEvent.create({
-    data: {
-      id: 'event-001',
+  const event1 = await prisma.calendarEvent.upsert({
+    where: { id: 'event-001' },
+    update: {},
+    create: {
       orderId: order1.id,
       clientId: client1.id,
       motorcycleId: moto1.id,
@@ -347,9 +361,10 @@ async function main() {
     },
   });
 
-  const event2 = await prisma.calendarEvent.create({
-    data: {
-      id: 'event-002',
+  const event2 = await prisma.calendarEvent.upsert({
+    where: { id: 'event-002' },
+    update: {},
+    create: {
       orderId: order2.id,
       clientId: client2.id,
       motorcycleId: moto3.id,
@@ -368,9 +383,10 @@ async function main() {
   // Service History
   // ─────────────────────────────────────────────────────────────────────────
 
-  await prisma.serviceHistoryEntry.create({
-    data: {
-      id: 'history-001',
+  await prisma.serviceHistoryEntry.upsert({
+    where: { id: 'history-001' },
+    update: {},
+    create: {
       motorcycleId: moto1.id,
       orderId: order1.id,
       date: new Date('2024-12-05'),

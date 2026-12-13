@@ -100,7 +100,13 @@
     "aiReceipt": "AI Receipt",
     "aiReceiptHint": "Compile a professional HTML customer receipt using Groq LLM.",
     "generateReceipt": "Generate Receipt",
-    "regenerateReceipt": "Regenerate Receipt"
+    "regenerateReceipt": "Regenerate Receipt",
+    "print": "Print",
+    "printTooltip": "Print receipt",
+    "sendTelegram": "Telegram",
+    "sendTelegramTooltip": "Send receipt to customer via Telegram",
+    "downloadPdf": "PDF",
+    "downloadPdfTooltip": "Download receipt as PDF"
   },
   "orderStatus": {
     "draft": "Draft",
