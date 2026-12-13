@@ -5,6 +5,7 @@ import { firstValueFrom } from 'rxjs';
 import { User } from '../../data/models/user.model';
 import { UserRole } from '../../data/enums/user-role.enum';
 import { TotpService } from './totp.service';
+import { ConfigService } from '../config.service';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Storage keys
@@ -32,8 +33,13 @@ export class AuthService {
   readonly #totp   = inject(TotpService);
   readonly #router = inject(Router);
   readonly #http   = inject(HttpClient);
+  readonly #config = inject(ConfigService);
 
-  #apiUrl = '/api/v1/auth';
+  #apiUrl: string;
+
+  constructor() {
+    this.#apiUrl = `${this.#config.apiBaseUrl}/auth`;
+  }
 
   // ─── State ─────────────────────────────────────────────────────────────────
 
