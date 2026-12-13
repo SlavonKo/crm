@@ -478,6 +478,19 @@ export async function initTelegramBot(token: string): Promise<TelegramBot | null
     bot.on('polling_error', (error: Error) => {
       logMessage(`✗ Polling error: ${error.message}`);
       
+      if (error.message.includes('404')) {
+        logMessage('⚠ 404 Not Found - Invalid bot token or token blocked by Telegram');
+        logMessage('→ Check TELEGRAM_BOT_TOKEN in environment variables');
+        logMessage('→ Set SKIP_TELEGRAM_INIT=true to disable Telegram bot');
+        // Stop polling to prevent spam
+        if (bot) {
+          bot.stopPolling().catch(() => {
+            // Ignore errors during stop
+          });
+        }
+        return;
+      }
+      
       if (error.message.includes('409') || error.message.includes('terminated by other getUpdates')) {
         logMessage('⚠ Detected multiple polling instances. This may happen during development.');
         logMessage('→ Status endpoint: GET /api/telegram/status');

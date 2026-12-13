@@ -89,6 +89,7 @@ app.use(errorHandler);
     if (!SKIP_TELEGRAM_INIT) {
       const TOKEN = process.env.TELEGRAM_BOT_TOKEN;
       if (TOKEN) {
+        console.log(`[Telegram] Token provided (${TOKEN.substring(0, 10)}...)`);
         initTelegramBot(TOKEN).catch(err => {
           console.error('❌ Telegram bot initialization failed (non-blocking):', err);
         });
