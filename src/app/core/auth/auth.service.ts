@@ -34,7 +34,9 @@ export class AuthService {
   readonly #http   = inject(HttpClient);
   readonly #config = inject(ConfigService);
 
-  #apiUrl = this.#config.apiBaseUrl + '/auth';
+  get #apiUrl(): string {
+    return `${this.#config.apiBaseUrl}/auth`;
+  }
 
   // ─── State ─────────────────────────────────────────────────────────────────
 
