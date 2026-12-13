@@ -119,19 +119,22 @@ async function startTelegramBot() {
   try {
     console.log('🔧 Initializing backend...');
 
-    if (!SKIP_TELEGRAM_INIT) {
-      await startTelegramBot();
-    } else {
-      console.log('⏭️  Skipping Telegram initialization');
-    }
-
-    // Start server
+    // Start server FIRST
     app.listen(PORT, () => {
       console.log(`✅ Backend server running on http://localhost:${PORT}`);
       console.log(`📡 CORS allowed origins: ${ALLOWED_ORIGINS.join(', ')}`);
       console.log(`📚 API Base: http://localhost:${PORT}/api/v1`);
       console.log(`🏥 Health check: http://localhost:${PORT}/api/health`);
     });
+
+    // Then try to start Telegram bot (non-blocking)
+    if (!SKIP_TELEGRAM_INIT) {
+      startTelegramBot().catch(err => {
+        console.error('❌ Telegram bot initialization failed (non-blocking):', err);
+      });
+    } else {
+      console.log('⏭️  Skipping Telegram initialization');
+    }
   } catch (err) {
     console.error('❌ Failed to start backend:', err);
     process.exit(1);
