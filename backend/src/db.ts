@@ -1,8 +1,7 @@
-import * as dotenv from 'dotenv';
 import { PrismaClient } from '@prisma/client';
 
-// Load .env.local
-dotenv.config({ path: '.env.local' });
+// Note: On production (Render), env vars are injected by the platform
+// On local dev, dotenv loads .env.local automatically via node --env-file or similar
 
 const prismaClientSingleton = () => {
   return new PrismaClient();

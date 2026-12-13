@@ -8,7 +8,6 @@
     "noImplicitAny": false,
     "strict": false,
     "noImplicitThis": false,
-    "alwaysStrict": false,
     "noEmitOnError": false,
     "esModuleInterop": true,
     "skipLibCheck": true,
