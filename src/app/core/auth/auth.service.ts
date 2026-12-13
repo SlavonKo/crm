@@ -29,15 +29,12 @@ export type AuthStep = 'credentials' | 'totp' | 'setup-totp' | 'authenticated';
 
 @Injectable({ providedIn: 'root' })
 export class AuthService {
+  readonly #totp   = inject(TotpService);
   readonly #router = inject(Router);
   readonly #http   = inject(HttpClient);
   readonly #config = inject(ConfigService);
 
-  #apiUrl: string;
-
-  constructor() {
-    this.#apiUrl = `${this.#config.apiBaseUrl}/auth`;
-  }
+  #apiUrl = this.#config.apiBaseUrl + '/auth';
 
   // ─── State ─────────────────────────────────────────────────────────────────
 
