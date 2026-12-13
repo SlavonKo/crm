@@ -13,7 +13,7 @@ const ISSUER = 'MotoWorkshop CRM';
  *  - getQrCodeDataUrl()    → renders a QR-code PNG for Google Authenticator setup
  *  - verify()              → validates a 6-digit code against a stored secret
  */
-@Injectable({ providedIn: 'root' })
+@Injectable() // Lazy loaded at feature level
 export class TotpService {
   // ─── Secret generation ─────────────────────────────────────────────────────
 

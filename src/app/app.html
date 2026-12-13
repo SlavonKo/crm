@@ -1,4 +1,6 @@
-<app-toolbar></app-toolbar>
+<ng-container *ngIf="showToolbar()">
+  <ng-container *ngComponentOutlet="toolbarComponent()"></ng-container>
+</ng-container>
 <main
   class="bg-slate-50 dark:bg-slate-950 text-slate-800 dark:text-slate-100 transition-colors duration-200"
   [class.main--authenticated]="auth.isAuthenticated()"

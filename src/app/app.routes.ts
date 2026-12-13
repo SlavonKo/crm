@@ -1,10 +1,12 @@
 import { Routes } from '@angular/router';
 import { authGuard } from './core/auth/auth.guard';
+import { AUTH_FEATURE_PROVIDERS } from './features/auth/auth-feature.providers';
 
 export const routes: Routes = [
   // ── Public ──────────────────────────────────────────────────────────────────
   {
     path: 'login',
+    providers: AUTH_FEATURE_PROVIDERS,
     loadComponent: () => import('./features/auth/login/login').then(m => m.Login),
   },
   {

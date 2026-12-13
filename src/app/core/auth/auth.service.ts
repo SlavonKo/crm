@@ -4,7 +4,6 @@ import { HttpClient } from '@angular/common/http';
 import { firstValueFrom } from 'rxjs';
 import { User } from '../../data/models/user.model';
 import { UserRole } from '../../data/enums/user-role.enum';
-import { TotpService } from './totp.service';
 import { ConfigService } from '../config.service';
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -30,7 +29,6 @@ export type AuthStep = 'credentials' | 'totp' | 'setup-totp' | 'authenticated';
 
 @Injectable({ providedIn: 'root' })
 export class AuthService {
-  readonly #totp   = inject(TotpService);
   readonly #router = inject(Router);
   readonly #http   = inject(HttpClient);
   readonly #config = inject(ConfigService);
