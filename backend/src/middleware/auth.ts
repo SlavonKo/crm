@@ -10,7 +10,6 @@ declare global {
       user?: {
         uid: string;
         displayName: string;
-        phoneNumber: string;
         role: string;
         email?: string;
       };
@@ -48,7 +47,6 @@ export function authMiddleware(req: Request, res: Response, next: NextFunction) 
     req.user = {
       uid: decoded.uid,
       displayName: decoded.displayName,
-      phoneNumber: decoded.phoneNumber || '',
       email: decoded.email,
       role: decoded.role,
     };
@@ -75,7 +73,6 @@ export function optionalAuth(req: Request, res: Response, next: NextFunction) {
         req.user = {
           uid: decoded.uid,
           displayName: decoded.displayName || 'User',
-          phoneNumber: decoded.phoneNumber || '',
           email: decoded.email,
           role: decoded.role,
         };

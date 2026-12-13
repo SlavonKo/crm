@@ -16,7 +16,7 @@ import {
   VerifyTotpSchema,
   TotpVerificationResponseSchema,
 } from '../schemas/zod-schemas.js';
-import { validateCredentials, isEmailWhitelisted } from '../services/auth-credentials.js';
+import { validateCredentials } from '../services/auth-credentials.js';
 import { totpService } from '../services/totp.service.js';
 import { jwtService } from '../services/jwt.service.js';
 import {

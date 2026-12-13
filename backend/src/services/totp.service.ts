@@ -56,7 +56,7 @@ export class TotpService {
       const result = verify({ secret, token });
       console.log(`[TOTP-verify] Result:`, result);
       
-      return result === true;
+      return Boolean(result);
     } catch (err) {
       console.error(`[TOTP-verify] Error:`, err);
       return false;

@@ -227,7 +227,7 @@ router.patch('/:id', validate(UpdateWorkOrderSchema), async (req: Request, res: 
         payload.partsUsed || order.partsUsed,
         payload.laborItems || order.laborItems,
         payload.taxRate || order.taxRate
-      );
+      ) as any;
 
       // Delete existing parts and labor
       await db.partUsed.deleteMany({ where: { workOrderId: id } });
@@ -407,21 +407,39 @@ router.post('/:id/send-receipt-telegram', async (req: Request, res: Response) =>
     // Find client and get Telegram ID
     const client = await db.client.findUnique({
       where: { id: clientId || order.clientId },
-      include: {
-        telegramSessions: {
-          take: 1,
-          orderBy: { createdAt: 'desc' },
-        },
-      },
     });
 
-    if (!client || !client.telegramSessions?.[0]?.telegramUserId) {
+    if (!client) {
       return res.status(400).json({
-        error: 'Client Telegram ID not found. Please ensure client has interacted with the bot.',
+        error: 'Client not found',
       });
     }
 
-    const telegramUserId = client.telegramSessions[0].telegramUserId;
+    // Get telegram session by phone number (we don't have direct relation)
+    const telegramSession = await db.telegramSession.findFirst({
+      where: { phone: client.phone },
+      orderBy: { createdAt: 'desc' },
+      take: 1,
+    });
+
+    if (!telegramSession?.phone) {
+      return res.status(400).json({
+        error: 'Client Telegram contact not found. Please ensure client has interacted with the bot.',
+      });
+    }
+
+    // Get the TelegramUser to get the actual telegram chat ID
+    const telegramUser = await db.telegramUser.findUnique({
+      where: { id: telegramSession.userId },
+    });
+
+    if (!telegramUser?.chatId) {
+      return res.status(400).json({
+        error: 'Client Telegram chat ID not found.',
+      });
+    }
+
+    const telegramUserId = telegramUser.chatId;
 
     // Try to send receipt via Telegram bot
     try {
@@ -448,9 +466,8 @@ router.post('/:id/send-receipt-telegram', async (req: Request, res: Response) =>
       if (receiptHtml) {
         const receiptFile = Buffer.from(receiptHtml, 'utf-8');
         await bot.sendDocument(telegramUserId, receiptFile, {
-          filename: `receipt-${order.id}.html`,
           caption: `HTML розписка для замовлення #${order.id}`,
-        });
+        } as any);
       }
 
       // Update order with receipt send info

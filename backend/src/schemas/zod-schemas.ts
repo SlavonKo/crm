@@ -320,7 +320,7 @@ export const UpdateCalendarEventSchema = CreateCalendarEventSchema.partial();
 export const AiRequestSchema = z.object({
   schema: z.enum(['work-order-draft', 'receipt-html', 'diagnostic-summary'] as const),
   userPrompt: z.string().min(1, 'User prompt is required'),
-  context: z.record(z.unknown()).optional(),
+  context: z.record(z.string(), z.unknown()).optional(),
 });
 
 export const AiWorkOrderDraftSchema = z.object({
