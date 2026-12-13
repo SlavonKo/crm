@@ -18,8 +18,8 @@ export class ConfigService {
 
   // ─── API ───────────────────────────────────────────────────────────────────
   // In development, Angular's proxyConfig forwards /api/* → http://localhost:3001
-  // In production, the Express server is co-hosted or behind the same reverse proxy.
-  readonly apiBaseUrl = '/api/v1';
+  // In production, calls go to the full Backend URL on Render
+  readonly apiBaseUrl = this.env['NG_APP_API_BASE_URL'] || '/api/v1';
   readonly aiApiUrl   = '/api/ai';
 
   // ─── App ───────────────────────────────────────────────────────────────────
