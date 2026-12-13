@@ -81,29 +81,34 @@ async function startTelegramBot() {
     return;
   }
 
-  const bot = new TelegramBot(TOKEN, { polling: true });
+  try {
+    const bot = new TelegramBot(TOKEN, { polling: true });
 
-  bot.onText(/\/start/, async (msg) => {
-    const chatId = msg.chat.id;
+    bot.onText(/\/start/, async (msg) => {
+      const chatId = msg.chat.id;
 
-    try {
-      const qrText = `https://t.me/${(await bot.getMe()).username}`;
-      const qrCode = await QRCode.toString(qrText, {
-        type: 'terminal',
-        width: 20,
-      });
+      try {
+        const qrText = `https://t.me/${(await bot.getMe()).username}`;
+        const qrCode = await QRCode.toString(qrText, {
+          type: 'terminal',
+          width: 20,
+        });
 
-      bot.sendMessage(
-        chatId,
-        `Welcome to MotoWorkshop CRM Bot!\n\n${qrCode}\n\nScan to interact with the bot.`
-      );
-    } catch (err) {
-      console.error('Error generating QR:', err);
-      bot.sendMessage(chatId, 'Welcome to MotoWorkshop CRM Bot!');
-    }
-  });
+        bot.sendMessage(
+          chatId,
+          `Welcome to MotoWorkshop CRM Bot!\n\n${qrCode}\n\nScan to interact with the bot.`
+        );
+      } catch (err) {
+        console.error('Error generating QR:', err);
+        bot.sendMessage(chatId, 'Welcome to MotoWorkshop CRM Bot!');
+      }
+    });
 
-  console.log('✅ Telegram bot started');
+    console.log('✅ Telegram bot started');
+  } catch (err) {
+    console.error('❌ Telegram bot failed to start:', err);
+    console.warn('⚠️  Continuing without Telegram bot');
+  }
 }
 
 // ═══════════════════════════════════════════════════════════════════════════════
