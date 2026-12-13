@@ -5,15 +5,23 @@
     "moduleResolution": "NodeNext",
     "outDir": "dist",
     "rootDir": "src",
+    "noImplicitAny": false,
     "strict": false,
     "esModuleInterop": true,
     "skipLibCheck": true,
     "resolveJsonModule": true,
-    "noEmitOnError": false
+    "forceConsistentCasingInFileNames": false,
+    "declaration": true,
+    "declarationMap": false,
+    "sourceMap": false,
+    "lib": ["ES2022"]
   },
   "include": ["src/**/*.ts"],
   "exclude": ["node_modules", "dist"],
   "ts-node": {
-    "transpileOnly": true
+    "transpileOnly": true,
+    "compilerOptions": {
+      "module": "CommonJS"
+    }
   }
 }

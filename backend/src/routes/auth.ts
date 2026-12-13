@@ -66,6 +66,7 @@ router.post('/login', validate(LoginRequestSchema), async (req: Request, res: Re
       totpSecret,
       displayName: userRecord.displayName,
       uid: userRecord.id, // Use DB id instead of hardcoded uid
+      createdAt: new Date(),
     });
 
     // Check if TOTP is already configured from database
