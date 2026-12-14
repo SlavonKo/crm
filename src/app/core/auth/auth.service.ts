@@ -5,6 +5,7 @@ import { firstValueFrom } from 'rxjs';
 import { User } from '../../data/models/user.model';
 import { UserRole } from '../../data/enums/user-role.enum';
 import { ConfigService } from '../config.service';
+import { TotpService } from './totp.service';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Storage keys
